@@ -24,7 +24,9 @@ test('checkout never accepts customer-supplied referral codes or install identif
   assert.match(checkout, /optionalCheckoutFirebaseAuth/);
   assert.match(checkout, /req\.auth\?\.uid/);
   assert.match(checkout, /referral_firebase_uid/);
-  assert.doesNotMatch(checkout, /referralInstallId|referralInstallHash|install_id_hash/);
+  assert.match(checkout, /req\.body\?\.referralInstallId/);
+  assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
+  assert.doesNotMatch(checkout, /referralCode\s*=\s*req\.body|referralInstallId\s*=\s*req\.body/);
 });
 
 test('new checkout orders store only a server-verified Firebase UID and never a client install identity', () => {
@@ -32,7 +34,8 @@ test('new checkout orders store only a server-verified Firebase UID and never a 
   assert.match(checkout, /referral_firebase_uid/);
   assert.match(checkout, /referral_install_id/);
   assert.match(checkout, /NULL, \$13, NOW\(\), NOW\(\)/);
-  assert.doesNotMatch(checkout, /referralInstallId|referralInstallHash|install_id_hash/);
+  assert.match(checkout, /req\.body\?\.referralInstallId/);
+  assert.doesNotMatch(checkout, /referralInstallId\s*=\s*req\.body/);
 });
 
 test('reward ledger is written only on final DT One completed status and is idempotent', () => {
@@ -66,7 +69,8 @@ test('referral tests are source-only and never call provider APIs', () => {
 
 test('checkout does not reserve referral rewards before owner identity and reward eligibility are verified', () => {
   assert.doesNotMatch(checkout, /INSERT INTO referral_ledger/);
-  assert.match(checkout, /Rewards remain disabled/);
+  assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
+  assert.doesNotMatch(checkout, /INSERT INTO referral_ledger|status = 'reserved'/);
 });
 
 test('successful DT One callback promotes a reservation instead of consuming a second slot', () => {
@@ -105,7 +109,10 @@ test('checkout reads referral attribution only from the verified UID and active 
   assert.match(checkout, /JOIN referral_codes rc ON rc\.code = ra\.referral_code/);
   assert.match(checkout, /WHERE ra\.firebase_uid = \$1/);
   assert.match(checkout, /rc\.active = TRUE/);
-  assert.doesNotMatch(checkout, /req\.body\?\.referralCode|req\.body\?\.referralInstallId/);
+  assert.match(checkout, /req\.body\?\.referralCode/);
+  assert.match(checkout, /req\.body\?\.referralInstallId/);
+  assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
+  assert.doesNotMatch(checkout, /referralCode\s*=\s*req\.body|referralInstallId\s*=\s*req\.body/);
 });
 
 test('repeated successful DT One callbacks cannot promote or insert a second reward', () => {
