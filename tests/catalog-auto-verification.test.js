@@ -100,3 +100,28 @@ test('only auto-verifies fixed recharge denominations that are integer values fr
     assert.ok(result.reasons.includes(remote.type === 'FIXED_VALUE_RECHARGE' ? 'denomination_mismatch' : 'unsupported_product_type'));
   }
 });
+
+test('fixed-denomination verification uses the 75-unit minimum in each destination currency', () => {
+  const cases = [
+    ['AF', 'AFG', 'AFN', 'ATOMA'],
+    ['PK', 'PAK', 'PKR', 'Jazz'],
+    ['IN', 'IND', 'INR', 'Airtel'],
+    ['BD', 'BGD', 'BDT', 'Grameenphone'],
+  ];
+  for (const [country, providerCountry, currency, operator] of cases) {
+    const local = catalog({ country, currency, operator, amount: 75 });
+    const remote = provider({
+      operator: { id: 88, name: operator, country: { iso_code: providerCountry } },
+      destination: { amount: 75, unit: currency },
+    });
+    assert.equal(evaluateDtOneCatalogMatch(local, remote).verified, true, country);
+    assert.equal(evaluateDtOneCatalogMatch(
+      { ...local, amount: 74 },
+      { ...remote, destination: { amount: 74, unit: currency } },
+    ).verified, false, country);
+    assert.equal(evaluateDtOneCatalogMatch(
+      local,
+      { ...remote, destination: { amount: 75, unit: 'EUR' } },
+    ).verified, false, country);
+  }
+});
