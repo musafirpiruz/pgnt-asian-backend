@@ -111,10 +111,12 @@ test('Firebase UID schema foundation does not activate referral checkout or phon
   assert.match(checkout, /req\.auth\?\.uid/);
   assert.match(checkout, /referral_firebase_uid/);
   assert.match(checkout, /WHERE ra\.firebase_uid = \$1/);
-  assert.doesNotMatch(checkout, /referralInstallId|referralInstallHash/);
+  assert.match(checkout, /req\.body\?\.referralInstallId/);
+  assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
+  assert.doesNotMatch(checkout, /referralInstallId\s*=\s*req\.body/);
   assert.match(checkout, /referral_install_id, referral_firebase_uid/);
-  assert.match(checkout, /Rewards remain disabled/);
-  assert.match(checkout, /Rewards remain disabled/);
+  assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
+  assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
   assert.match(server, /registerPhoneAuthRoutes/);
   assert.match(phoneAuth, /app\.post\('\/api\/auth\/phone\/send', deferred\)/);
   assert.match(phoneAuth, /app\.post\('\/api\/auth\/phone\/verify', deferred\)/);
