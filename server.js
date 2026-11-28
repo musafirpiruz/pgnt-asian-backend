@@ -17,9 +17,7 @@ const { Pool } = require('pg');
 const { executeReservedRefund } = require('./refund-flow');
 const { parseRangedProductCapability, isValidRangedDestinationAmount } = require('./dtone-ranged');
 const { evaluateDtOneCatalogMatch } = require('./catalog-auto-verification');
-
-const PGNT_MIN_AMOUNT = 75;
-const PGNT_MAX_AMOUNT = 3000;
+const { isValidDestinationAmount } = require('./destination-amount-policy');
 
 const app = express();
 
@@ -521,6 +519,7 @@ function validateCheckoutInput(body) {
   const rawOperatorKey = String(body.operatorKey || '').trim();
   const operatorKey = rawOperatorKey || null;
   const amount = Number(body.amount);
+  const recipientCurrency = countryCurrency(country);
 
   if (productId && !/^[1-9]\d*$/.test(productId)) {
     throw new Error('Invalid product ID.');
@@ -530,7 +529,7 @@ function validateCheckoutInput(body) {
   if ((!productId || operatorKey) && (
     (!operatorKey && (!operator || operator.length > 120)) ||
     (operatorKey && (!/^[a-zA-Z0-9._:-]{2,100}$/.test(operatorKey))) ||
-    !Number.isSafeInteger(amount) || amount < PGNT_MIN_AMOUNT || amount > PGNT_MAX_AMOUNT
+    !isValidDestinationAmount(country, recipientCurrency, amount)
   )) {
     throw new Error('Select a valid operator and top-up amount.');
   }
@@ -543,7 +542,7 @@ function validateCheckoutInput(body) {
     operatorKey,
     amount,
     paymentCurrency,
-    recipientCurrency: countryCurrency(country),
+    recipientCurrency,
   };}
 // =====================================================
 // PART 3/8 — PRODUCTS, PRICING, FEES & BONUSES
@@ -1095,12 +1094,15 @@ app.get('/api/pricing/quote', async (req, res) => {
   const operator = String(req.query.operator || '').trim();
   const operatorKey = String(req.query.operatorKey || '').trim();
   const amount = Number(req.query.amount);
-  if (!isValidCountry(country) || ((!operatorKey && (!operator || operator.length > 120)) || (operatorKey && !/^[a-zA-Z0-9._:-]{2,100}$/.test(operatorKey))) || !Number.isSafeInteger(amount) || amount < PGNT_MIN_AMOUNT || amount > PGNT_MAX_AMOUNT) {
+  if (!isValidCountry(country) || ((!operatorKey && (!operator || operator.length > 120)) || (operatorKey && !/^[a-zA-Z0-9._:-]{2,100}$/.test(operatorKey))) || !isValidDestinationAmount(country, countryCurrency(country), amount)) {
     return res.status(400).json({ error: 'Select a valid country, operator, and amount.' });
   }
   const client = await pool.connect();
   try {
     const product = await getProduct(client, null, country, operator, amount, { allowInactive: true, operatorKey: operatorKey || null });
+    if (!isValidDestinationAmount(country, product.currency, Number(product.localAmount))) {
+      return res.status(409).json({ error: 'The selected product does not meet the destination-currency amount policy.' });
+    }
     const basePricing = await getPricingSettings(client, country);
     const pricing = await resolveProductPricing(client, country, operator, product, basePricing);
     const price = calculateFinalPrice(product, pricing);
@@ -1244,6 +1246,9 @@ app.post('/api/payments/checkout', optionalCheckoutFirebaseAuth, async (req, res
       throw new Error(
         'Product does not match selected country.'
       );
+    }
+    if (!isValidDestinationAmount(input.country, product.currency, Number(product.localAmount))) {
+      throw new Error('Product does not meet the minimum and maximum for its destination currency.');
     }
 
     const basePricing = await getPricingSettings(client, input.country);
