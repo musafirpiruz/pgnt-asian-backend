@@ -310,24 +310,33 @@ function makeCatalogOperatorCard(operator){
   const run=document.createElement('button');run.type='button';run.textContent='تر ۲۵ پورې پاتې محصولات اتومات تصدیق کړه';
   const progress=document.createElement('div');progress.className='status';progress.textContent='د اتومات تصدیق پیل یا دوام ته چمتو دی.';
   run.addEventListener('click',async()=>{
-   run.disabled=true;progress.className='status';progress.textContent='د DT One له لارې د محصولاتو کره کتنه روانه ده…';
+   run.disabled=true;progress.className='status';progress.textContent='د DT One له لارې د دې شبکې د ټولو پاتې محصولاتو اتومات تصدیق روان دی…';
+   let pages=0,totalChecked=0,totalVerified=0,totalReview=0,hasMore=true;
+   const list=document.createElement('div');list.className='detail';
    try{
-    const result=await adminPost('/api/admin/country-operators/'+encodeURIComponent(operator.id)+'/catalog-auto-verify',{limit:25});
-    if(result.activationChanged!==false||result.transactionCreated!==false)throw new Error('خوندیتوب: سرور د نه فعالولو تمه شوې پایله تایید نه کړه؛ پروسه ودرول شوه.');
-    progress.className='status '+(result.reviewCount?'warn':'ok');
-    progress.textContent='په دې پړاو کې: '+result.requestedCount+' · تایید شوي: '+result.verifiedCount+' · بیاکتنې ته: '+result.reviewCount+' · نور پاتې: '+(result.hasMore?'هو':'دا پاڼه بشپړه شوه')+'. فعالول نه دي شوي.';
-    if(Array.isArray(result.items)&&result.items.length){
-     const list=document.createElement('div');list.className='detail';
+    while(hasMore){
+     const result=await adminPost('/api/admin/country-operators/'+encodeURIComponent(operator.id)+'/catalog-auto-verify',{limit:25});
+     if(result.activationChanged!==false||result.transactionCreated!==false)throw new Error('خوندیتوب: سرور د نه فعالولو تمه شوې پایله تایید نه کړه؛ پروسه ودرول شوه.');
+     if(!Number.isSafeInteger(result.requestedCount)||!Number.isSafeInteger(result.verifiedCount)||!Number.isSafeInteger(result.reviewCount)||!Array.isArray(result.items))throw new Error('سرور د تصدیق د پایلو بشپړ معلومات ورنه کړل؛ پروسه ودرول شوه.');
+     pages++;totalChecked+=result.requestedCount;totalVerified+=result.verifiedCount;totalReview+=result.reviewCount;
      result.items.forEach(item=>{
       const line=document.createElement('p');
       line.textContent='Catalog ID '+item.productCatalogId+' · '+(item.verified?'تخنیکي تایید شو':'بیاکتنې ته اړتیا لري')+(item.reasons?.length?' · '+item.reasons.map(reasonLabel).join('، '):'');
       list.append(line);
      });
-     area.append(list);
+     progress.className='status '+(totalReview?'warn':'ok');
+     progress.textContent='پړاوونه: '+pages+' · کتل شوي: '+totalChecked+' · تخنیکي تایید: '+totalVerified+' · بیاکتنې ته: '+totalReview+' · د هر پړاو حد: ۲۵. فعالول نه دي شوي.';
+     hasMore=result.hasMore===true&&result.requestedCount>0;
     }
-    run.textContent=result.hasMore?'راتلونکی پړاو (تر ۲۵ محصولاتو)':'د نورو پاتې محصولاتو لپاره بیا کتنه';
-   }catch(error){progress.className='status error';progress.textContent=error.message;}
-   finally{run.disabled=false;}
+    if(list.childElementCount)area.append(list);
+    progress.className='status '+(totalReview?'warn':'ok');
+    progress.textContent='بشپړ شو: ټول کتل شوي '+totalChecked+' · تخنیکي تایید '+totalVerified+' · د اډمین بیاکتنې ته '+totalReview+' · پړاوونه '+pages+'. هېڅ محصول یا شبکه فعاله نه شوه او هېڅ معامله جوړه نه شوه.';
+    run.textContent='اتومات تصدیق بشپړ شو';
+   }catch(error){
+    progress.className='status error';
+    progress.textContent=error.message+' تر دې ځایه کتل شوي: '+totalChecked+'؛ د دوام لپاره تڼۍ بیا کېکاږئ، سرور به له خوندي cursor څخه دوام وکړي.';
+    if(list.childElementCount)area.append(list);
+   }finally{run.disabled=false;}
   });
     const retry=document.createElement('button');retry.type='button';retry.className='secondary';retry.textContent='د بیاکتنې محصولاتو بیا ازموینه چمتو کړه';
     retry.addEventListener('click',async()=>{
