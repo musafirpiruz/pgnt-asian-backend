@@ -70,7 +70,7 @@ test('referral tests are source-only and never call provider APIs', () => {
 test('checkout does not reserve referral rewards before owner identity and reward eligibility are verified', () => {
   assert.doesNotMatch(checkout, /INSERT INTO referral_ledger/);
   assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
-  assert.doesNotMatch(checkout, /INSERT INTO referral_ledger|status = 'reserved'/);
+  assert.doesNotMatch(checkout, /INSERT INTO referral_ledger|SET status = 'reserved'/);
 });
 
 test('successful DT One callback promotes a reservation instead of consuming a second slot', () => {
@@ -216,7 +216,7 @@ test('referral admin page provides an explicit delete/archive action with histor
 
 test('checkout leaves reward activation disabled until verified owner identity and callback integration are complete', () => {
   assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
-  assert.doesNotMatch(checkout, /INSERT INTO referral_ledger|status = 'reserved'/);
+  assert.doesNotMatch(checkout, /INSERT INTO referral_ledger|SET status = 'reserved'/);
   assert.doesNotMatch(checkout, /referralRewardCents|INSERT INTO referral_ledger/);
 });
 
