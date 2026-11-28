@@ -307,7 +307,7 @@ function makeCatalogOperatorCard(operator){
  if(operator.approval){
   const sample=document.createElement('p');sample.textContent='منل شوې نمونه Product Catalog ID: '+operator.approval.sampleProductCatalogId+' · Approval ID: '+operator.approval.id;
   area.append(sample);
-  const run=document.createElement('button');run.type='button';run.textContent='تر ۲۵ پورې پاتې محصولات اتومات تصدیق کړه';
+  const run=document.createElement('button');run.type='button';run.textContent='د دې شبکې ټول پاتې محصولات اتومات تصدیق کړه';
   const progress=document.createElement('div');progress.className='status';progress.textContent='د اتومات تصدیق پیل یا دوام ته چمتو دی.';
   run.addEventListener('click',async()=>{
    run.disabled=true;progress.className='status';progress.textContent='د DT One له لارې د دې شبکې د ټولو پاتې محصولاتو اتومات تصدیق روان دی…';
