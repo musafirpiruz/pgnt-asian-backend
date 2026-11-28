@@ -215,7 +215,8 @@ test('referral admin page provides an explicit delete/archive action with histor
 
 
 test('checkout leaves reward activation disabled until verified owner identity and callback integration are complete', () => {
-  assert.match(checkout, /Rewards remain disabled/);
+  assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
+  assert.doesNotMatch(checkout, /INSERT INTO referral_ledger|status = 'reserved'/);
   assert.doesNotMatch(checkout, /referralRewardCents|INSERT INTO referral_ledger/);
 });
 
@@ -223,7 +224,10 @@ test('checkout permits guest payments and uses only optional verified Firebase i
   assert.match(checkout, /optionalCheckoutFirebaseAuth/);
   assert.match(checkout, /req\.auth\?\.uid/);
   assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
-  assert.doesNotMatch(checkout, /req\.body\?\.referralCode|req\.body\?\.referralInstallId/);
+  assert.match(checkout, /req\.body\?\.referralCode/);
+  assert.match(checkout, /req\.body\?\.referralInstallId/);
+  assert.match(checkout, /REFERRAL_IDENTITY_VERIFICATION_REQUIRED/);
+  assert.doesNotMatch(checkout, /referralCode\s*=\s*req\.body|referralInstallId\s*=\s*req\.body/);
   assert.doesNotMatch(checkout, /INSERT INTO referral_ledger/);
 });
 
