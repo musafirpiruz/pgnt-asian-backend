@@ -4939,6 +4939,67 @@ app.post('/api/admin/catalog/:productId/refresh-prices', express.json(), require
   }
 });
 
+// Register newly imported disabled products in the operator catalog so a
+// later one-sample approval can automatically verify every denomination.
+async function ensureCatalogOperatorMapping(client, country, operatorName, productCatalogId) {
+  const countryCode = normalizeCountry(country);
+  const displayName = String(operatorName || '').trim().replace(/\\s+/g, ' ');
+  const operatorKey = displayName.toLowerCase()
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (!isValidCountry(countryCode) || !displayName || displayName.length > 120 ||
+      !/^[a-z0-9-]{2,100}$/.test(operatorKey) ||
+      !Number.isSafeInteger(Number(productCatalogId)) || Number(productCatalogId) < 1) {
+    throw new Error('Cannot create a safe operator mapping for the imported catalog product.');
+  }
+  const countryRow = await client.query(
+    'SELECT destination_currency FROM country_registry WHERE country_code=$1 FOR SHARE',
+    [countryCode]
+  );
+  if (countryRow.rowCount !== 1 || String(countryRow.rows[0].destination_currency).trim() !== countryCurrency(countryCode)) {
+    throw new Error('Country registry is missing or its destination currency conflicts with the imported product.');
+  }
+  await client.query(
+    `INSERT INTO country_operators
+       (country_code,provider,provider_operator_id,operator_key,display_name,active,verified_at)
+     VALUES($1,'dtone',NULL,$2,$3,FALSE,NULL)
+     ON CONFLICT(country_code,operator_key) DO NOTHING`,
+    [countryCode, operatorKey, displayName]
+  );
+  const operatorRow = await client.query(
+    'SELECT id,display_name,provider,active,verified_at FROM country_operators WHERE country_code=$1 AND operator_key=$2 FOR UPDATE',
+    [countryCode, operatorKey]
+  );
+  if (operatorRow.rowCount !== 1 ||
+      String(operatorRow.rows[0].display_name).trim().toLowerCase() !== displayName.toLowerCase() ||
+      String(operatorRow.rows[0].provider).toLowerCase() !== 'dtone') {
+    throw new Error('Imported product operator conflicts with an existing canonical operator record.');
+  }
+  const insertedMapping = await client.query(
+    `INSERT INTO country_operator_products
+       (country_code,operator_key,product_catalog_id,active,verified_at)
+     VALUES($1,$2,$3,FALSE,NULL)
+     ON CONFLICT(country_code,operator_key,product_catalog_id) DO NOTHING
+     RETURNING id`,
+    [countryCode, operatorKey, productCatalogId]
+  );
+  if (insertedMapping.rowCount !== 1) {
+    const existingMapping = await client.query(
+      'SELECT id FROM country_operator_products WHERE country_code=$1 AND operator_key=$2 AND product_catalog_id=$3',
+      [countryCode, operatorKey, productCatalogId]
+    );
+    if (existingMapping.rowCount !== 1) {
+      throw new Error('Imported catalog product could not be linked to its operator.');
+    }
+  }
+  return {
+    operatorId: operatorRow.rows[0].id,
+    operatorKey,
+    mappingCreated: insertedMapping.rowCount === 1,
+    activationChanged: false,
+  };
+}
+
 // Import one verified DT One product into the local catalog as DISABLED.
 // This is an explicit admin action; it never activates products or creates transactions.
 app.post('/api/admin/catalog/:productId/import', requireAdmin, async (req, res) => {
@@ -5014,11 +5075,13 @@ app.post('/api/admin/catalog/:productId/import', requireAdmin, async (req, res) 
                    price_eur_cents, wholesale_price_eur_cents, active`,
         [country, operator, amountValue, currency, productId, retailCents, wholesaleCents]
       );
+      const operatorMapping = await ensureCatalogOperatorMapping(client, country, operator, inserted.rows[0].id);
       await client.query('COMMIT');
       return res.status(201).json({
         imported: true, readOnlyProviderLookup: true, transactionCreated: false, activationChanged: false,
         product: inserted.rows[0],
-        note: 'Product was added to the local catalog as disabled. Verify pricing and test the full flow before any manual activation.',
+        operatorMapping,
+        note: 'Product was added to the local catalog as disabled and linked to its inactive operator record for later one-sample approval and automatic catalog verification.',
       });
     } catch (dbError) {
       try { await client.query('ROLLBACK'); } catch (_) {}
@@ -5266,7 +5329,12 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           [country, product.operator, product.amount, product.currency, product.productId,
             product.retailCents, product.wholesaleCents]
         );
-        if (result.rowCount === 1) imported.push(result.rows[0]);
+        if (result.rowCount === 1) {
+          const operatorMapping = await ensureCatalogOperatorMapping(
+            client, result.rows[0].country, result.rows[0].operator, result.rows[0].id
+          );
+          imported.push({ ...result.rows[0], operatorId: operatorMapping.operatorId, mappingCreated: operatorMapping.mappingCreated });
+        }
       }
       await client.query('COMMIT');
       return res.status(200).json({
@@ -5274,7 +5342,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         importedCount: imported.length,
         imported,
         importConfirmed: true,
-        note: 'Verified country products were added to the local catalog as disabled. Existing products and conflicts were preserved. Review country pricing and product readiness before any manual activation.',
+        note: 'Verified country products were added as disabled and linked to inactive operator records for one-sample approval and later automatic verification. Existing products and conflicts were preserved; no activation occurred.',
       });
     } catch (dbError) {
       try { await client.query('ROLLBACK'); } catch (_) {}
