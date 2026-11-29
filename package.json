@@ -18,5 +18,10 @@
     "stripe": "^17.5.0",
     "firebase-admin": "13.10.0",
     "exceljs": "^4.4.0"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "11.1.1"
+    }
   }
 }
