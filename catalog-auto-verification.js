@@ -20,7 +20,7 @@ const MIN_FIXED_RECHARGE_AMOUNT = 75;
 const MAX_FIXED_RECHARGE_AMOUNT = 3000;
 
 function normalizeOperator(country, value) {
-  const label = String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const label = String(value || '').trim().replace(/\s+/g, ' ');
   return OPERATOR_ALIASES[country]?.[label] || label;
 }
 
