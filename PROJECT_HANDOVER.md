@@ -10,7 +10,7 @@ Last verified: 2026-11-29 (UTC, after APK artifact verification)
 - Base branch: `feature/referral-links-no-manual-codes`
 - Latest app/backend code commit: `f887b73371c53a8032270790369661f57a427692`.
 - Latest workflow-only fix commit: `a37457f615a6267a86e7e68af7e278b44d6286de` (switch Android build JDK from 17 to 21 after confirmed Android Lint runtime crash).
-- Latest PR head after checkpoint update: `168ab93981dbd8a710fcc5e990f5efda7a8733a4` (includes handover update); latest functional code/workflow fix: `a37457f615a6267a86e7e68af7e278b44d6286de`.
+- Latest PR head verified on 2026-11-29: `9b5e37a4b992ce8755a3177c013a3c1c9e3bb953`; latest functional code/workflow fix: `a37457f615a6267a86e7e68af7e278b44d6286de`.
 - PR state at checkpoint: OPEN, DRAFT, UNMERGED. No merge/deploy/production action.
 - Changed files at prior code checkpoint: 22; workflow and handover files have since been updated.
 - Latest CI for code commit `f887b733...`: Backend Syntax Check SUCCESS; Backend Tests SUCCESS (398 passed / 0 failed); Dart Analyze SUCCESS.
@@ -66,6 +66,15 @@ Last verified: 2026-11-29 (UTC, after APK artifact verification)
 - 🟢 Android release APK built and uploaded successfully under workflow run `46267347159`; artifact verified. Flutter build task complete (CI only; not Play Store release).
 - 🟢 PR remains open, draft, unmerged. No deployment or production migration has been performed.
 
+## International Call and Contacts audit (2026-11-29)
+- 🟢 Located the earlier UI implementation in PR #250: https://github.com/musafirpiruz/pgnt-asian-backend/pull/250, branch `ui/redesign-pgnt-maroon-white`, head `eda84ed1aa9d6921b319a4ef6c05fd805d315b82`.
+- 🟢 PR #250 adds a Call bottom-navigation destination, international phone-number input, read-only device Contacts access, Contacts picker on the Top-Up phone field, and translations for all six app languages.
+- 🟢 The earlier call action is explicitly a native phone-dialer handoff using `tel:` and `url_launcher`; the PR says this is NOT in-app VoIP. It does not debit the PGNT Wallet or calculate per-minute prices.
+- 🟢 Device contacts are read-only and loaded only after permission is requested; no contact upload or editing/deletion is implemented in that PR.
+- 🔴 PR #250 is OPEN and UNMERGED. Its Call/Contacts UI is not present in the current PR #255 `main.dart` or the APK built from PR #255. Current PR #255 `main.dart` has no Call/Contacts screen or `flutter_contacts` dependency.
+- 🔴 Current Admin Panel and backend do not expose a call-rate, call-provider, call-session, call-duration billing, or call-wallet debit feature. The current repository search only found phone-auth references, not a telephony provider integration.
+- 🟡 Therefore the missing Call tab in the APK is explained by the branch mismatch: the UI was developed separately in PR #250 and was not merged/ported into the active PR #255 branch. Do not describe a paid in-app international calling service as already implemented.
+
 ## Important incomplete items / risks
 - 🟡 DT One live operator/catalog preview has not been verified using the configured environment. The new operator sync endpoint has not been exercised against live read-only DT One responses.
 - 🟡 Confirm actual DT One service/subservice identifiers and benefit shapes from read-only provider responses before claiming catalog coverage.
@@ -77,10 +86,11 @@ Last verified: 2026-11-29 (UTC, after APK artifact verification)
 
 ## Exact next step
 1. APK workflow and artifact verification are complete; do not repeat or rebuild unless a later code change requires it.
-2. Next task: perform read-only DT One operator preview for AFG, PAK, IND, and BGD using an authenticated Admin Panel session if available. No authenticated Admin Panel session is available through the current GitHub tools. Ask the user to run the existing read-only preview in Admin Panel and share only the non-secret JSON result; never ask for an API key. Do not call the operator sync import/confirm action at this stage.
-3. Inspect returned service/subservice identifiers and DATA benefit shapes. Compare provider coverage against approved Excel data; do not infer bundles all include DATA.
-4. After the read-only provider preview is analyzed, scope ranged products as a separate end-to-end feature across backend quote/pricing/checkout, Stripe EUR minimum, DT One fulfillment/reconciliation, Admin Panel, Flutter UI, translations, and regression tests. Keep ranged products inactive until full path is verified and separately approved.
-5. Keep PR #255 open and draft. Ask before merge, production migration, deployment, or product/operator/country activation.
+2. First restore/port the already-designed Call and Contacts UI from PR #250 into the current active PR #255 branch, adapting it to the latest `main.dart` rather than replacing the file or merging unrelated old changes. Preserve the current four-tab navigation, support placement, translations, Top-Up contact picker, read-only contacts permission, and native `tel:` handoff unless the earlier user-approved specification in project history explicitly says otherwise. Add regression tests and build the APK after the port.
+3. Be precise about scope: PR #250 only implemented native carrier dialer handoff, not VoIP or paid in-app calls. Before any paid call service is designed, recover the user's earlier detailed specification from project conversation/history and verify whether a telephony provider was previously selected. Do not invent a provider or claim wallet-per-minute billing exists.
+4. After the Call/Contacts restoration is complete and verified, return to the pending read-only DT One operator preview for AFG, PAK, IND, and BGD. No authenticated Admin Panel session is available through current GitHub tools; ask for non-secret preview JSON if needed. Do not call operator sync/import confirmation at this stage.
+5. Then inspect DT One service/subservice identifiers and DATA benefit shapes, compare coverage against approved Excel data, and scope ranged products end-to-end. Keep products inactive until verified.
+6. Keep PR #255 open and draft. Ask before merge, production migration, deployment, or product/operator/country activation.
 
 ## New-chat instruction
 Start from this checkpoint and latest live PR #255 head. APK CI and artifact verification are complete; do not repeat them. Continue with the read-only DT One operator preview for AFG, PAK, IND, and BGD. If no authenticated Admin Panel session is available, request the user's non-secret preview JSON output. Do not perform sync/import, activation, merge, migration, or deployment without explicit approval.
