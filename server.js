@@ -5189,6 +5189,11 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       for (const item of pageProducts) {
         if (String(item?.operator?.country?.iso_code || '').toUpperCase() !== countryIsoCode) continue;
         if (item?.id == null) continue;
+        const serviceId = Number(item?.service?.id);
+        const subserviceId = Number(item?.service?.subservice?.id);
+        const productType = String(item?.type || '').trim().toUpperCase();
+        if (serviceId !== 1 || ![11, 12, 13].includes(subserviceId) ||
+            productType !== 'FIXED_VALUE_RECHARGE') continue;
         providerById.set(String(item.id), item);
       }
       if (pageProducts.length < pageSize) break;
