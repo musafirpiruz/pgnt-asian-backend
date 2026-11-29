@@ -1,15 +1,14 @@
 'use strict';
 
-// These limits apply to the recipient's destination currency, never to EUR.
-// The Stripe payment amount is calculated separately from verified EUR prices.
+// Validate only the recipient country/currency and a positive integer amount.
+// The authoritative DT One product controls the denomination or ranged limits;
+// this helper deliberately contains no global minimum or maximum.
 const DESTINATION_CURRENCIES = Object.freeze({
   AF: 'AFN',
   PK: 'PKR',
   IN: 'INR',
   BD: 'BDT',
 });
-const MIN_DESTINATION_AMOUNT = 75;
-const MAX_DESTINATION_AMOUNT = 3000;
 
 function isValidDestinationAmount(country, currency, amount) {
   const code = String(country || '').trim().toUpperCase();
@@ -19,13 +18,10 @@ function isValidDestinationAmount(country, currency, amount) {
   return Boolean(expectedCurrency) &&
     actualCurrency === expectedCurrency &&
     Number.isSafeInteger(amount) &&
-    amount >= MIN_DESTINATION_AMOUNT &&
-    amount <= MAX_DESTINATION_AMOUNT;
+    amount > 0;
 }
 
 module.exports = {
   DESTINATION_CURRENCIES,
-  MIN_DESTINATION_AMOUNT,
-  MAX_DESTINATION_AMOUNT,
   isValidDestinationAmount,
 };
