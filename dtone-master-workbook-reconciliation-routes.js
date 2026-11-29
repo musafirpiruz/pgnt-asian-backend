@@ -28,7 +28,21 @@ function registerDtOneMasterWorkbookRoutes({
   let apiOrigin = null;
   try {
     const parsedApiUrl = new URL(dtoneApiBaseUrl);
-    if (parsedApiUrl.protocol === 'https:' && (parsedApiUrl.hostname === 'dtone.com' || parsedApiUrl.hostname.endsWith('.dtone.com'))) {
+    const approvedHost = parsedApiUrl.hostname === 'dtone.com' ||
+      parsedApiUrl.hostname.endsWith('.dtone.com');
+    const approvedPort = !parsedApiUrl.port || parsedApiUrl.port === '443';
+    const approvedPath = parsedApiUrl.pathname === '' ||
+      parsedApiUrl.pathname === '/' || parsedApiUrl.pathname === '/v1';
+    if (
+      parsedApiUrl.protocol === 'https:' &&
+      approvedHost &&
+      approvedPort &&
+      approvedPath &&
+      !parsedApiUrl.username &&
+      !parsedApiUrl.password &&
+      !parsedApiUrl.search &&
+      !parsedApiUrl.hash
+    ) {
       apiOrigin = parsedApiUrl.origin;
     }
   } catch (_) {}
@@ -181,7 +195,7 @@ function registerDtOneMasterWorkbookRoutes({
         let pauseRun = false;
         try {
           const response = await fetch(
-            dtoneApiBaseUrl.replace(/\/+$/, '') + '/v1/products/' + encodeURIComponent(item.product_id),
+            apiOrigin + '/v1/products/' + encodeURIComponent(item.product_id),
             {
               method: 'GET',
               headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
