@@ -246,6 +246,24 @@ test('country operator approval HTTP routes persist samples safely and roll back
     providerProducts.set(String(autoCandidate.productId),
       providerProduct(autoCandidate.productId, 'provider-operator-good', good.operatorName, autoCandidate.amount));
 
+    // A product imported after the country/operator bootstrap has no mapping yet.
+    // Automatic verification must discover it by the exact local operator label,
+    // create the inactive mapping, and verify it against the approved provider ID.
+    const autoUnmappedProduct = await db.query(
+      "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,116,'AFN',2147483011,350,300,FALSE,NOW()) RETURNING id",
+      [good.operatorName],
+    );
+    const autoUnmapped = {
+      operatorId: good.operatorId,
+      productCatalogId: autoUnmappedProduct.rows[0].id,
+      productId: 2147483011,
+      operatorName: good.operatorName,
+      amount: 116,
+    };
+    fixtures.push(autoUnmapped);
+    providerProducts.set(String(autoUnmapped.productId),
+      providerProduct(autoUnmapped.productId, 'provider-operator-good', good.operatorName, autoUnmapped.amount));
+
     const autoMismatchProduct = await db.query(
       "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,112,'AFN',2147483007,350,300,FALSE,NOW()) RETURNING id",
       [good.operatorName],
@@ -306,8 +324,8 @@ test('country operator approval HTTP routes persist samples safely and roll back
     });
     assert.equal(autoResponse.status, 200);
     const autoBody = await autoResponse.json();
-    assert.equal(autoBody.requestedCount, 5);
-    assert.equal(autoBody.verifiedCount, 1, JSON.stringify(autoBody));
+    assert.equal(autoBody.requestedCount, 6);
+    assert.equal(autoBody.verifiedCount, 2, JSON.stringify(autoBody));
     assert.equal(autoBody.reviewCount, 4);
     assert.ok(autoBody.items.some(item => item.productCatalogId === autoNotFound.productCatalogId && item.reasons.includes('provider_product_not_found')));
     assert.ok(autoBody.items.some(item => item.productCatalogId === autoUnavailable.productCatalogId && item.reasons.includes('provider_unavailable')));
@@ -336,6 +354,15 @@ test('country operator approval HTTP routes persist samples safely and roll back
     assert.equal(autoState.rows[0].wholesale_price_eur_cents, 300);
     assert.equal(autoState.rows[0].active, false);
     assert.equal(autoState.rows[0].mapping_active, false);
+    const autoUnmappedState = await db.query(
+      "SELECT m.id,m.verified_at,m.active,p.active AS product_active,(SELECT COUNT(*)::int FROM catalog_verification_audit a WHERE a.operator_id=$1 AND a.product_catalog_id=$2 AND a.event_type='product_verified') AS verified_audits FROM country_operator_products m JOIN product_catalog p ON p.id=m.product_catalog_id WHERE m.country_code='AF' AND m.product_catalog_id=$2",
+      [good.operatorId, autoUnmapped.productCatalogId],
+    );
+    assert.equal(autoUnmappedState.rowCount, 1, 'newly imported product should receive an operator mapping');
+    assert.ok(autoUnmappedState.rows[0].verified_at);
+    assert.equal(autoUnmappedState.rows[0].active, false);
+    assert.equal(autoUnmappedState.rows[0].product_active, false);
+    assert.equal(autoUnmappedState.rows[0].verified_audits, 1);
     const autoMismatchState = await db.query(
       "SELECT m.verified_at,(SELECT COUNT(*)::int FROM catalog_verification_audit a WHERE a.operator_id=$1 AND a.product_catalog_id=$2 AND a.event_type='product_rejected') AS rejected_audits FROM country_operator_products m WHERE m.product_catalog_id=$2",
       [good.operatorId, autoMismatch.productCatalogId],
