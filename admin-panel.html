@@ -363,7 +363,7 @@ function makeCatalogOperatorCard(operator){
     const select=document.createElement('select');select.id='sample-'+operator.id;
     candidates.forEach(item=>{
      const option=document.createElement('option');option.value=String(item.productCatalogId);
-     option.textContent='ID '+item.productCatalogId+' · DT One '+item.providerProductId+' · '+item.denomination+' '+item.currency;
+     option.textContent='ID '+item.productCatalogId+' · '+(item.productName||'د محصول نوم نشته')+' · DT One '+item.providerProductId+' · '+item.denomination+' '+item.currency;
      select.append(option);
     });
     const approve=document.createElement('button');approve.type='button';approve.textContent='دا نمونه د شبکې لپاره تایید کړه';
