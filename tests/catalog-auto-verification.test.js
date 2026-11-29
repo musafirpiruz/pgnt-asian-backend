@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { evaluateDtOneCatalogMatch } = require('../catalog-auto-verification');
+const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('../catalog-auto-verification');
 
 function catalog(overrides = {}) {
   return {
@@ -124,4 +124,12 @@ test('fixed-denomination verification uses the 75-unit minimum in each destinati
       { ...remote, destination: { amount: 75, unit: 'EUR' } },
     ).verified, false, country);
   }
+});
+
+
+test('canonicalizes only the explicit Afghanistan ATOMA alias', () => {
+  assert.equal(normalizeCatalogOperatorName('AF', ' ATOMA Afghanistan '), 'ATOMA');
+  assert.equal(normalizeCatalogOperatorName('AF', 'ATOMA'), 'ATOMA');
+  assert.equal(normalizeCatalogOperatorName('PK', 'ATOMA Pakistan'), 'ATOMA Pakistan');
+  assert.equal(normalizeCatalogOperatorName('AF', 'Roshan Afghanistan'), 'Roshan Afghanistan');
 });
