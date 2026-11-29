@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const ExcelJS = require('exceljs');
 const { normalizeWorkbookRow } = require('./dtone-master-catalog-reconciliation');
 
+const OFFICIAL_WORKBOOK_SHA256 = '89dbffdb414d45b2e3475c788bfeefe3374e679de150a8a3dd13a7a8ba8f568c';
 const EXPECTED_COUNTRY_COUNTS = Object.freeze({
   Afghanistan: 542,
   Pakistan: 783,
@@ -38,13 +39,21 @@ function cellScalar(value, rowNumber, header) {
   throw new Error('Unsupported workbook cell value at row ' + rowNumber + ', column ' + header);
 }
 
-async function parseOfficialMasterWorkbook(buffer, sourceFileName) {
+async function parseOfficialMasterWorkbook(buffer, sourceFileName, expectedSha256 = OFFICIAL_WORKBOOK_SHA256) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 100 || buffer.length > 2 * 1024 * 1024) {
     throw new Error('Workbook must be an XLSX file between 100 bytes and 2 MB.');
   }
   const filename = String(sourceFileName || '').trim();
   if (!/^PGNT_ASIAN_TOPUP_MASTER_CATALOG_ALL_COUNTRIES-1(?:\(\d+\))?\.xlsx$/i.test(filename)) {
     throw new Error('Upload the official PGNT_ASIAN_TOPUP_MASTER_CATALOG_ALL_COUNTRIES-1.xlsx workbook.');
+  }
+
+  if (!/^[a-f0-9]{64}$/i.test(String(expectedSha256 || ''))) {
+    throw new Error('Expected official workbook SHA-256 must be configured.');
+  }
+  const sourceSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  if (sourceSha256 !== String(expectedSha256).toLowerCase()) {
+    throw new Error('Workbook SHA-256 does not match the approved official master catalog.');
   }
 
   const workbook = new ExcelJS.Workbook();
@@ -113,7 +122,7 @@ async function parseOfficialMasterWorkbook(buffer, sourceFileName) {
 
   return Object.freeze({
     sourceFileName: filename,
-    sourceSha256: crypto.createHash('sha256').update(buffer).digest('hex'),
+    sourceSha256,
     sheetName: 'All_Products',
     rowCount: rows.length,
     countryCounts,
@@ -124,6 +133,7 @@ async function parseOfficialMasterWorkbook(buffer, sourceFileName) {
 
 module.exports = {
   parseOfficialMasterWorkbook,
+  OFFICIAL_WORKBOOK_SHA256,
   EXPECTED_COUNTRY_COUNTS,
   REQUIRED_HEADERS,
   ACCEPTED_PRODUCT_TYPES,
