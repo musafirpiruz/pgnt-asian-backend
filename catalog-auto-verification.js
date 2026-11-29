@@ -81,7 +81,7 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
     reasons.push('unsupported_product_type');
   }
 
-  const normalizeProductName = value => String(value || '').normalize('NFKC').trim().replace(/\\s+/g, ' ').toUpperCase();
+  const normalizeProductName = value => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase();
   const catalogProductName = normalizeProductName(catalog.product_name ?? catalog.productName);
   const providerProductName = normalizeProductName(providerProduct.name);
   if (!catalogProductName) reasons.push('missing_catalog_product_name');
