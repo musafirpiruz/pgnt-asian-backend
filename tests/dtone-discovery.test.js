@@ -342,3 +342,14 @@ test('product metadata migration is registered and included in the base schema',
     assert.match(migration, new RegExp('ADD COLUMN IF NOT EXISTS ' + column));
   }
 });
+
+
+test('country catalog sync fetches details only for fixed Mobile/Airtime, Data, and Bundle candidates', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  const route = server.slice(start, end);
+  assert.match(route, /const serviceId = Number\(item\?\.service\?\.id\)/);
+  assert.match(route, /const subserviceId = Number\(item\?\.service\?\.subservice\?\.id\)/);
+  assert.match(route, /!\[11, 12, 13\]\.includes\(subserviceId\)/);
+  assert.match(route, /productType !== 'FIXED_VALUE_RECHARGE'/);
+});
