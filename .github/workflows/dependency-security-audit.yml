@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, integration/four-country-fx-dtone-reconciliation]
   pull_request:
-    branches: [main]
+    branches: [main, feature/local-currency-minimum-amount]
   workflow_dispatch:
 
 permissions:
