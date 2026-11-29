@@ -3331,6 +3331,8 @@ app.post('/api/admin/country-operators/:operatorId/approve-sample', requireAdmin
       `SELECT o.id AS operator_id,o.country_code,o.operator_key,o.display_name AS operator_name,
               o.provider,o.provider_operator_id,o.active AS operator_active,
               p.id AS product_catalog_id,p.product_id,p.country,p.operator,p.amount,p.currency,p.active AS product_active,
+              p.product_name,p.product_description,p.service_id,p.service_name,p.subservice_id,p.subservice_name,
+              p.product_type,p.customer_category,p.product_tags,p.benefit_types,
               m.id AS mapping_id,m.active AS mapping_active
        FROM country_operators o
        JOIN country_operator_products m ON m.country_code=o.country_code AND m.operator_key=o.operator_key
@@ -3372,7 +3374,15 @@ app.post('/api/admin/country-operators/:operatorId/approve-sample', requireAdmin
        JSON.stringify({source:'dtone_product_detail',environment:/preprod/i.test(DTONE_API_BASE_URL)?'pre-production':'configured'})]);
     await client.query("UPDATE country_operators SET provider_operator_id=$1,verified_at=NOW(),updated_at=NOW() WHERE id=$2",[p.operatorId,operatorId]);
     await client.query("UPDATE country_operator_products SET verified_at=NOW(),updated_at=NOW() WHERE id=$1",[row.mapping_id]);
-    await client.query("UPDATE product_catalog SET price_eur_cents=$1,wholesale_price_eur_cents=$2,updated_at=NOW() WHERE id=$3 AND active=FALSE",[p.retailPriceEurCents,p.wholesalePriceEurCents,productCatalogId]);
+    await client.query(
+      `UPDATE product_catalog SET price_eur_cents=$1,wholesale_price_eur_cents=$2,
+         product_name=$3,product_description=$4,service_id=$5,service_name=$6,
+         subservice_id=$7,subservice_name=$8,product_type=$9,customer_category=$10,
+         product_tags=$11::jsonb,benefit_types=$12::jsonb,updated_at=NOW()
+       WHERE id=$13 AND active=FALSE`,
+      [p.retailPriceEurCents,p.wholesalePriceEurCents,p.productName,p.productDescription,
+       p.serviceId,p.serviceName,p.subserviceId,p.subserviceName,p.productType,p.customerCategory,
+       JSON.stringify(p.tags),JSON.stringify(p.benefitTypes),productCatalogId]);
     await client.query(
       `INSERT INTO catalog_verification_audit(operator_id,product_catalog_id,event_type,actor_type,actor_id,outcome,evidence)
        VALUES($1,$2,'sample_approved','admin_api_key','shared_admin_api_key','success',$3::jsonb)`,
@@ -3434,6 +3444,8 @@ app.post('/api/admin/country-operators/:operatorId/catalog-auto-verify', require
     const candidates=await pool.query(
       `SELECT p.id AS product_catalog_id,p.product_id,p.country,p.operator,p.amount,p.currency,
               p.price_eur_cents,p.wholesale_price_eur_cents,p.active AS product_active,
+              p.product_name,p.product_description,p.service_id,p.service_name,p.subservice_id,p.subservice_name,
+              p.product_type,p.customer_category,p.product_tags,p.benefit_types,
               m.id AS mapping_id,m.active AS mapping_active,m.verified_at AS mapping_verified_at
        FROM product_catalog p
        LEFT JOIN country_operator_products m
@@ -3506,7 +3518,9 @@ app.post('/api/admin/country-operators/:operatorId/catalog-auto-verify', require
       const row=candidates.rows.find(candidate=>String(candidate.product_catalog_id)===String(item.productCatalogId));
       const locked=await client.query(
         `SELECT p.id,p.product_id,p.country,p.operator,p.amount,p.currency,p.active AS product_active,
-                p.price_eur_cents,p.wholesale_price_eur_cents
+                p.price_eur_cents,p.wholesale_price_eur_cents,p.product_name,p.product_description,
+                p.service_id,p.service_name,p.subservice_id,p.subservice_name,p.product_type,p.customer_category,
+                p.product_tags,p.benefit_types
          FROM product_catalog p WHERE p.id=$1 FOR UPDATE`,
         [item.productCatalogId]);
       const mappingLocked=await client.query(
@@ -3523,6 +3537,11 @@ app.post('/api/admin/country-operators/:operatorId/catalog-auto-verify', require
       const unchanged=!!current&&String(current.product_id)===String(row.product_id)&&
         String(current.country).trim()===String(row.country).trim()&&String(current.operator)===String(row.operator)&&
         Number(current.amount)===Number(row.amount)&&String(current.currency).trim()===String(row.currency).trim()&&
+        String(current.product_name||'')===String(row.product_name||'')&&
+        Number(current.service_id||0)===Number(row.service_id||0)&&
+        Number(current.subservice_id||0)===Number(row.subservice_id||0)&&
+        String(current.product_type||'')===String(row.product_type||'')&&
+        String(current.customer_category||'')===String(row.customer_category||'')&&
         !current.product_active&&mappingUnchanged&&otherMappings.rowCount===0;
       if(!unchanged){
         await client.query('ROLLBACK');
@@ -3548,8 +3567,16 @@ app.post('/api/admin/country-operators/:operatorId/catalog-auto-verify', require
       const verified=item.verified===true;
       if(verified){
         await client.query(
-          'UPDATE product_catalog SET price_eur_cents=$1,wholesale_price_eur_cents=$2,updated_at=NOW() WHERE id=$3 AND active=FALSE',
-          [item.evidence.retailPriceEurCents,item.evidence.wholesalePriceEurCents,item.productCatalogId]);
+          `UPDATE product_catalog SET price_eur_cents=$1,wholesale_price_eur_cents=$2,
+             product_name=$3,product_description=$4,service_id=$5,service_name=$6,
+             subservice_id=$7,subservice_name=$8,product_type=$9,customer_category=$10,
+             product_tags=$11::jsonb,benefit_types=$12::jsonb,updated_at=NOW()
+           WHERE id=$13 AND active=FALSE`,
+          [item.evidence.retailPriceEurCents,item.evidence.wholesalePriceEurCents,
+           item.evidence.productName,item.evidence.productDescription,item.evidence.serviceId,
+           item.evidence.serviceName,item.evidence.subserviceId,item.evidence.subserviceName,
+           item.evidence.productType,item.evidence.customerCategory,JSON.stringify(item.evidence.tags),
+           JSON.stringify(item.evidence.benefitTypes),item.productCatalogId]);
         await client.query('UPDATE country_operator_products SET verified_at=NOW(),updated_at=NOW() WHERE id=$1 AND active=FALSE',[mappingId]);
       }
       await client.query(
