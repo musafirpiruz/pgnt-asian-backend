@@ -876,6 +876,10 @@ function calculateFinalPrice(product, pricing) {
   if (!Number.isSafeInteger(finalPriceCents) || finalPriceCents <= 0) {
     throw new Error('Final price is outside the supported range.');
   }
+  // Stripe's documented minimum card charge in EUR is €0.50.
+  if (finalPriceCents < 50) {
+    throw new Error('Final EUR payment is below Stripe’s €0.50 minimum charge.');
+  }
 
   // Bonus is informational until its business rules
   // and the operator's supported delivery amount
