@@ -92,7 +92,7 @@ test('admin panel exposes one-sample approval and bounded automatic verification
     'limit:25',
     'while(hasMore)',
     'totalChecked+=result.requestedCount',
-    'سرور به له خوندي cursor څخه دوام وکړي',
+    'له خوندي cursor څخه دوام وکړي',
     'result.verifiedCount',
     'result.reviewCount',
     'activationChanged',
