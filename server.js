@@ -3288,6 +3288,7 @@ app.get('/api/admin/country-operators/:operatorId/catalog-candidates', requireAd
               o.provider_operator_id,o.verified_at AS operator_verified_at,o.active AS operator_active,
               p.id AS product_catalog_id,p.product_id AS provider_product_id,p.operator AS catalog_operator,
               p.amount,p.currency,p.price_eur_cents,p.wholesale_price_eur_cents,p.active AS product_active,
+              p.product_name,p.product_description,p.product_type,p.customer_category,p.service_id,p.subservice_id,
               m.verified_at AS mapping_verified_at,m.active AS mapping_active
        FROM country_operators o
        LEFT JOIN country_operator_products m ON m.country_code=o.country_code AND m.operator_key=o.operator_key
@@ -3303,6 +3304,8 @@ app.get('/api/admin/country-operators/:operatorId/catalog-candidates', requireAd
       candidates:result.rows.filter(r=>r.product_catalog_id!==null).map(r=>({
         productCatalogId:r.product_catalog_id,providerProductId:r.provider_product_id,
         operator:r.catalog_operator,denomination:r.amount,currency:r.currency,
+        productName:r.product_name,description:r.product_description,productType:r.product_type,
+        customerCategory:r.customer_category,serviceId:r.service_id,subserviceId:r.subservice_id,
         retailPriceEurCents:r.price_eur_cents,wholesalePriceEurCents:r.wholesale_price_eur_cents,
         active:r.product_active,mappingVerifiedAt:r.mapping_verified_at,mappingActive:r.mapping_active})),
       activationChanged:false
