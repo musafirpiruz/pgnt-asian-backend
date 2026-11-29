@@ -314,7 +314,8 @@ test('DT One catalog sync excludes unsupported service categories and voice-only
   assert.match(route, /classification\.eligible/);
   assert.match(route, /excludedReasonCounts/);
   assert.match(route, /Only Mobile\/Airtime and Mobile\/Data products plus bundles with a DATA benefit/);
-  assert.match(route, /ranged_product_requires_range_catalog/);
+  assert.match(server, /ranged_product_requires_range_catalog/);
+  assert.match(route, /productType !== 'FIXED_VALUE_RECHARGE'/);
 });
 
 test('DT One product discovery only returns mobile airtime and data candidates', () => {
