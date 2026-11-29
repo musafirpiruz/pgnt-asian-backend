@@ -541,6 +541,12 @@ bool isValidPhone(
 String formatEuroCents(int cents) {
   return '€${(cents / 100).toStringAsFixed(2)}';
 }
+
+// Keep Flutter's numeric input within JavaScript's safe-integer range so the
+// value is represented exactly by the Node.js backend and DT One payload.
+const int maxSafeDestinationAmount = 9007199254740991;
+bool isValidPositiveDestinationAmount(int? amount) =>
+    amount != null && amount > 0 && amount <= maxSafeDestinationAmount;
 const Map<String, Map<String, String>> translations = {
   'ps': {
     'faqCheckQ': "څنګه د خپل ټاپ‌اپ حالت وګورم؟",
@@ -1395,7 +1401,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
   List<MobileOperator> _registryOperators = const [];
   String? _registryOperatorsCountry;
   int _registryOperatorsRequestGeneration = 0;
-  int selectedAmount = 10;
+  int selectedAmount = 100;
   int selectedTab = 0;
   bool isLoading = false;
   bool isQuoteLoading = false;
@@ -1429,7 +1435,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
   @override
   void initState() {
     super.initState();
-    customAmountController.text = '10';
+    customAmountController.text = '100';
     _restoreFuture = _restoreLocalData();
     _loadRegistryOperators(selectedCountry.code);
     _appLinks = AppLinks();
@@ -1858,13 +1864,14 @@ class _PgntHomePageState extends State<PgntHomePage> {
 
   void selectCountry(AppCountry? country) {
     if (country == null) return;
+    final defaultAmount = (rechargeAmounts[country.currency] ?? const [100, 250, 500]).first;
 
     setState(() {
       selectedCountry = country;
       selectedOperator = null;
-      selectedAmount = 10;
+      selectedAmount = defaultAmount;
       phoneController.clear();
-      customAmountController.text = '10';
+      customAmountController.text = '$defaultAmount';
       priceQuote = null;
       priceQuoteError = null;
     });
@@ -2295,8 +2302,8 @@ class _PgntHomePageState extends State<PgntHomePage> {
   Widget buildCustomAmountField() {
     void applyAmount(String raw) {
       final value = int.tryParse(raw.trim());
-      if (value == null || value < 10 || value > 3000) {
-        showMessage('مبلغ باید له ۱۰ څخه تر ۳۰۰۰ پورې وي.');
+      if (!isValidPositiveDestinationAmount(value)) {
+        showMessage('مبلغ باید مثبت او د سرور د تایید وړ وي.');
         return;
       }
       setState(() {
@@ -2310,11 +2317,11 @@ class _PgntHomePageState extends State<PgntHomePage> {
     return TextField(
       controller: customAmountController,
       keyboardType: TextInputType.number,
-      maxLength: 4,
+      maxLength: 16,
       decoration: InputDecoration(
         labelText: '${t('customAmount')} (${selectedCountry.currency})',
-        hintText: '10 - 3000',
-        helperText: 'له ۱۰ څخه تر ۳۰۰۰ پورې هر مطلوب مبلغ ولیکئ.',
+        hintText: 'مثبت مقدار',
+        helperText: 'مثبت مقدار ولیکئ؛ د محصول اصلي حد او increment سرور تاییدوي.',
         counterText: '',
         prefixIcon: const Icon(Icons.edit_outlined, color: primaryRed),
         suffixIcon: IconButton(
@@ -2469,8 +2476,8 @@ class _PgntHomePageState extends State<PgntHomePage> {
     }
 
     final enteredAmount = int.tryParse(customAmountController.text.trim());
-    if (enteredAmount == null || enteredAmount < 10 || enteredAmount > 3000 || enteredAmount != selectedAmount) {
-      showMessage('لومړی د ۱۰ او ۳۰۰۰ ترمنځ مبلغ ولیکئ او د تایید نښه کېکاږئ.');
+    if (!isValidPositiveDestinationAmount(enteredAmount) || enteredAmount != selectedAmount) {
+      showMessage('لومړی مثبت مقدار ولیکئ او د سرور د قیمت تایید ترلاسه کړئ.');
       return;
     }
 
