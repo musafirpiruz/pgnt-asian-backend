@@ -275,3 +275,14 @@ test('operator mapping helper refuses currency conflicts and never activates cou
   assert.match(helper, /VALUES\(\$1,\$2,\$3,FALSE,NULL\)/);
   assert.doesNotMatch(helper, /SET\s+(?:active|verified_at)\s*=\s*TRUE/i);
 });
+
+
+test('ATOMA Afghanistan alias maps to the canonical operator and is included only by explicit AF alias matching', () => {
+  assert.match(server, /normalizeCatalogOperatorName\(countryCode, operatorName\)/);
+  const start = server.indexOf('const candidates=await pool.query');
+  const end = server.indexOf('const items=[];', start);
+  const query = server.slice(start, end);
+  assert.match(query, /UPPER\(BTRIM\(p\.operator\)\)='ATOMA AFGHANISTAN'/);
+  assert.match(query, /UPPER\(BTRIM\(\$5\)\)='ATOMA'/);
+  assert.match(query, /NOT EXISTS/);
+});
