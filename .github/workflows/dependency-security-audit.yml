@@ -2,7 +2,7 @@ name: Dependency Security Audit (diagnostic)
 
 on:
   push:
-    branches: [main, integration/four-country-fx-dtone-reconciliation]
+    branches: [main, integration/four-country-fx-dtone-reconciliation, integration/dtone-master-reconciliation-pr255]
   pull_request:
     branches: [main, feature/local-currency-minimum-amount]
   workflow_dispatch:
