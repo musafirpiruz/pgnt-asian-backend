@@ -82,3 +82,19 @@ test('price remains unchanged when Stripe fees are zero and no extra gross-up is
   assert.equal(result.finalPriceCents, 238);
   assert.equal(result.estimatedStripeFeeCents, 0);
 });
+
+
+test('rejects a calculated EUR card charge below Stripe minimum of 50 cents', () => {
+  assert.throws(
+    () => calculateFinalPrice(
+      { wholesalePriceCents: 1 },
+      {
+        feeCents: 0,
+        bonusPercent: 0,
+        stripeFeePercent: 0,
+        stripeFixedFeeCents: 0,
+      }
+    ),
+    /€0\.50 minimum charge/
+  );
+});
