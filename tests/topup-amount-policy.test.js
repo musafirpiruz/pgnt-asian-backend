@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const flutterApp = fs.readFileSync(path.join(__dirname, '..', 'main.dart'), 'utf8');
 
 test('destination currency mapping covers all four supported countries', () => {
   assert.deepEqual(DESTINATION_CURRENCIES, {
@@ -60,4 +61,13 @@ test('Stripe payment currency remains EUR and is not used as destination amount 
   assert.match(server, /function normalizePaymentCurrency/);
   assert.match(server, /Customer payment currency must be EUR/);
   assert.doesNotMatch(server, /PGNT_MIN_AMOUNT|PGNT_MAX_AMOUNT/);
+});
+
+
+test('Flutter amount input matches the server positive safe-integer policy', () => {
+  assert.match(flutterApp, /bool isValidPositiveDestinationAmount/);
+  assert.match(flutterApp, /isValidPositiveDestinationAmount\(value\)/);
+  assert.match(flutterApp, /isValidPositiveDestinationAmount\(enteredAmount\)/);
+  assert.match(flutterApp, /maxLength: 16/);
+  assert.doesNotMatch(flutterApp, /value < 10 \|\| value > 3000|enteredAmount < 10 \|\| enteredAmount > 3000|10 - 3000|۱۰ څخه تر ۳۰۰۰/);
 });
