@@ -235,3 +235,43 @@ test('DT One product discovery remains a read-only candidate search, not an appr
   assert.match(route, /transactionCreated: false/);
   assert.doesNotMatch(route, /UPDATE product_catalog SET active\s*=\s*TRUE/);
 });
+
+
+test('new manual DT One imports create an inactive operator and product mapping in the same transaction', () => {
+  assert.match(server, /async function ensureCatalogOperatorMapping\(client, country, operatorName, productCatalogId\)/);
+  const start = server.indexOf("app.post('/api/admin/catalog/:productId/import', requireAdmin");
+  const end = server.indexOf("// Automatically discover and prepare every valid product", start);
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.match(route, /await client\.query\('BEGIN'\)/);
+  assert.match(route, /ensureCatalogOperatorMapping\(client, country, operator, inserted\.rows\[0\]\.id\)/);
+  assert.match(route, /await client\.query\('COMMIT'\)/);
+  assert.match(route, /activationChanged: false/);
+});
+
+test('country catalog batch import links every newly inserted disabled product to its operator', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.match(route, /ensureCatalogOperatorMapping\(\s*client, result\.rows\[0\]\.country, result\.rows\[0\]\.operator, result\.rows\[0\]\.id\s*\)/);
+  assert.match(route, /active, updated_at\)/);
+  assert.match(route, /FALSE, NOW\(\)/);
+  assert.match(route, /productsRemainDisabled: true/);
+  assert.match(route, /transactionCreated: false/);
+  assert.match(route, /paymentCreated: false/);
+});
+
+test('operator mapping helper refuses currency conflicts and never activates country, operator, or product', () => {
+  const start = server.indexOf('async function ensureCatalogOperatorMapping(');
+  const end = server.indexOf('// Import one verified DT One product', start);
+  assert.ok(start >= 0 && end > start);
+  const helper = server.slice(start, end);
+  assert.match(helper, /country_registry WHERE country_code=\$1/);
+  assert.match(helper, /countryCurrency\(countryCode\)/);
+  assert.match(helper, /provider_operator_id,operator_key,display_name,active,verified_at/);
+  assert.match(helper, /VALUES\(\$1,'dtone',NULL,\$2,\$3,FALSE,NULL\)/);
+  assert.match(helper, /product_catalog_id,active,verified_at/);
+  assert.match(helper, /VALUES\(\$1,\$2,\$3,FALSE,NULL\)/);
+  assert.doesNotMatch(helper, /SET\s+(?:active|verified_at)\s*=\s*TRUE/i);
+});
