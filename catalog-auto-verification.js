@@ -16,8 +16,6 @@ const OPERATOR_ALIASES = Object.freeze({
   AF: Object.freeze({ 'ATOMA AFGHANISTAN': 'ATOMA' }),
 });
 const SUPPORTED_PRODUCT_TYPES = new Set(['FIXED_VALUE_RECHARGE']);
-const MIN_FIXED_RECHARGE_AMOUNT = 75;
-const MAX_FIXED_RECHARGE_AMOUNT = 3000;
 
 function normalizeOperator(country, value) {
   const label = String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
@@ -89,8 +87,7 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
       ? amountValue.base ?? amountValue.min
       : amountValue
   );
-  if (!Number.isFinite(providerAmount) || !Number.isSafeInteger(providerAmount) ||
-      providerAmount < MIN_FIXED_RECHARGE_AMOUNT || providerAmount > MAX_FIXED_RECHARGE_AMOUNT ||
+  if (!Number.isSafeInteger(providerAmount) || providerAmount <= 0 ||
       Number(catalog.amount) !== providerAmount) {
     reasons.push('denomination_mismatch');
   }
