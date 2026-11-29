@@ -1,6 +1,6 @@
 # PGNT ASIAN TOPUP — Project Handover Checkpoint
 
-Last verified: 2026-11-29 (UTC)
+Last verified: 2026-11-29 (UTC, afternoon update)
 
 ## Current working point
 - Repository: `musafirpiruz/pgnt-asian-backend`
@@ -8,11 +8,13 @@ Last verified: 2026-11-29 (UTC)
 - PR title: `Use DT One destination amount limits and complete operator auto-verification`
 - Head branch: `feature/local-currency-minimum-amount`
 - Base branch: `feature/referral-links-no-manual-codes`
-- Latest code commit: `f887b73371c53a8032270790369661f57a427692`
+- Latest app/backend code commit: `f887b73371c53a8032270790369661f57a427692`.
+- Latest workflow-only fix commit: `a37457f615a6267a86e7e68af7e278b44d6286de` (switch Android build JDK from 17 to 21 after confirmed Android Lint runtime crash).
 - PR state at checkpoint: OPEN, DRAFT, UNMERGED; mergeable true at last check.
 - Changed files at checkpoint: 22.
 - Latest CI for code commit `f887b733...`: Backend Syntax Check SUCCESS; Backend Tests SUCCESS (398 passed / 0 failed); Dart Analyze SUCCESS.
-- Android release APK build for code commit `f887b733...` is still IN PROGRESS (workflow run 46216347496). Do not claim APK success until Verify APK and Upload APK steps complete.
+- APK workflow run `46216347496` for `f887b733...` FAILED at `:firebase_core:lintVitalAnalyzeRelease`; Android Lint crashed with `NoSuchMethodError: java.util.List.removeLast()` under JDK 17. Dart analysis had passed; APK verification/upload were skipped.
+- Targeted workflow fix committed as `a37457f...`: use Temurin JDK 21 for Android release lint compatibility. New APK workflow run `46267347159` for `a37457f...` is IN PROGRESS. Do not claim APK success until Build release APK, Verify APK, and Upload APK all succeed and the artifact is confirmed.
 - Do not merge, deploy, run production database migrations, activate products/operators/countries, or perform live payments/top-ups/refunds without explicit approval.
 
 ## User's non-negotiable workflow
@@ -51,6 +53,9 @@ Last verified: 2026-11-29 (UTC)
 - 🟢 Added a regression test proving Flutter amount input follows the backend positive safe-integer policy.
 - 🟢 Updated the country-change regression test to assert the new country-specific suggested amount behavior.
 - 🟢 Updated `.github/workflows/build-apk.yml` so APK validation runs on PRs targeting `feature/referral-links-no-manual-codes` as well as `main`.
+- 🟢 Investigated failed APK workflow `46216347496`: exact failure was Android Lint in `firebase_core` throwing `NoSuchMethodError: java.util.List.removeLast()` under Java 17 (toolchain/runtime incompatibility, not a Dart analyzer failure).
+- 🟢 Committed targeted build-toolchain fix `a37457f...` to use Temurin Java 21.
+- 🟡 Retest workflow `46267347159` is running; APK output and artifact are not yet verified.
 - 🟢 Latest Backend Syntax Check passed at `f887b733...`.
 - 🟢 Latest Backend Tests passed: 398 passed / 0 failed at `f887b733...`.
 - 🟢 Dart Analyze passed at `f887b733...`.
@@ -67,8 +72,8 @@ Last verified: 2026-11-29 (UTC)
 - 🟡 No live DT One preview, production migration, product/operator/country activation, production deployment, real payment/top-up/refund, or app release has been completed.
 
 ## Exact next step
-1. Finish workflow run `46216347496` for commit `f887b733...`; verify `Build release APK`, `Verify APK`, and `Upload APK`. If it fails, inspect the exact log and fix only that failure before moving on.
-2. Once APK build passes, mark the Flutter amount-input parity subtask complete.
+1. Finish workflow run `46267347159` for commit `a37457f...`; verify `Build release APK`, `Verify APK`, and `Upload APK`, then confirm artifact `pgnt-asian-topup-apk` exists. If it fails, inspect the exact log and fix only that failure before moving on.
+2. Once APK build and artifact are verified, mark the Flutter amount-input parity subtask complete.
 3. Continue the read-only DT One operator preview for AFG, PAK, IND, and BGD if the authenticated Admin Panel session is available. If it is not available, ask the user to run the read-only preview in Admin Panel and share only the non-secret JSON result; never ask for an API key.
 4. After the operator preview task is complete, scope the ranged-product work as a separate end-to-end feature across backend pricing/checkout/DT One fulfillment, Admin Panel, Flutter UI, translations, and regression tests. Keep ranged products inactive until the full path is verified and explicitly approved.
 5. Keep PR #255 open and draft. Ask before merge, production migration, deployment, or product/operator/country activation.
