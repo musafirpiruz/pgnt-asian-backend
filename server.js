@@ -1101,7 +1101,7 @@ app.get('/api/pricing/quote', async (req, res) => {
   try {
     const product = await getProduct(client, null, country, operator, amount, { allowInactive: true, operatorKey: operatorKey || null });
     if (!isValidDestinationAmount(country, product.currency, Number(product.localAmount))) {
-      return res.status(409).json({ error: 'The selected product does not meet the destination-currency amount policy.' });
+      return res.status(409).json({ error: 'The selected product has an invalid destination currency or denomination.' });
     }
     const basePricing = await getPricingSettings(client, country);
     const pricing = await resolveProductPricing(client, country, operator, product, basePricing);
@@ -1248,7 +1248,7 @@ app.post('/api/payments/checkout', optionalCheckoutFirebaseAuth, async (req, res
       );
     }
     if (!isValidDestinationAmount(input.country, product.currency, Number(product.localAmount))) {
-      throw new Error('Product does not meet the minimum and maximum for its destination currency.');
+      throw new Error('Product has an invalid destination currency or denomination.');
     }
 
     const basePricing = await getPricingSettings(client, input.country);
