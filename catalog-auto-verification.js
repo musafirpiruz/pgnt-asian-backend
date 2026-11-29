@@ -126,4 +126,13 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
   };
 }
 
-module.exports = { evaluateDtOneCatalogMatch };
+function normalizeCatalogOperatorName(country, value) {
+  const code = String(country || '').trim().toUpperCase();
+  const label = String(value || '').trim().replace(/\\s+/g, ' ');
+  const normalized = normalizeOperator(code, label);
+  // Explicit provider alias confirmed by the existing ATOMA product fixture.
+  // Do not strip arbitrary country suffixes: that could merge distinct operators.
+  return code === 'AF' && normalized === 'ATOMA' ? 'ATOMA' : label;
+}
+
+module.exports = { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName };
