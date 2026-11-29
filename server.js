@@ -5623,6 +5623,213 @@ app.get('/api/admin/dtone/operators', requireAdmin, async (req, res) => {
   }
 });
 
+app.post('/api/admin/dtone/operators/sync-country', requireAdmin, async (req, res) => {
+  if (!pool) return res.status(503).json({ imported: false, error: 'Database is not configured.' });
+  if (!DTONE_API_KEY || !DTONE_API_SECRET) {
+    return res.status(503).json({ imported: false, error: 'DT One credentials are not configured.' });
+  }
+
+  const countryIsoCode = String(req.body?.country_iso_code || '').trim().toUpperCase();
+  const countryMap = { AFG: 'AF', PAK: 'PK', IND: 'IN', BGD: 'BD' };
+  const country = countryMap[countryIsoCode];
+  if (!country) {
+    return res.status(400).json({ imported: false, error: 'country_iso_code must be one of AFG, PAK, IND, or BGD.' });
+  }
+  const confirmImport = req.body?.confirmImport === true;
+
+  try {
+    const byId = new Map();
+    const pageSize = 100;
+    const maxPages = 20;
+    let pagesChecked = 0;
+    let totalSeen = 0;
+    let truncated = false;
+
+    for (let page = 1; page <= maxPages; page += 1) {
+      const url = new URL(DTONE_API_BASE_URL + '/v1/operators');
+      url.searchParams.set('country_iso_code', countryIsoCode);
+      url.searchParams.set('per_page', String(pageSize));
+      url.searchParams.set('page', String(page));
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
+        signal: AbortSignal.timeout(45000),
+      });
+      const responseText = await response.text();
+      let data = null;
+      try { data = responseText ? JSON.parse(responseText) : null; } catch (_) {}
+      if (!response.ok) {
+        return res.status(502).json({
+          imported: false, verified: false, providerStatus: response.status,
+          pagesChecked, error: 'DT One operator discovery failed; no local records were changed.',
+        });
+      }
+      const pageOperators = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : null);
+      if (!pageOperators) {
+        return res.status(502).json({
+          imported: false, verified: false, pagesChecked,
+          error: 'DT One returned an unexpected operator-list response; no local records were changed.',
+        });
+      }
+      pagesChecked += 1;
+      totalSeen += pageOperators.length;
+      for (const item of pageOperators) {
+        if (String(item?.country?.iso_code || '').trim().toUpperCase() !== countryIsoCode) continue;
+        if (item?.id == null || !/^[A-Za-z0-9_-]{1,80}$/.test(String(item.id))) continue;
+        const name = normalizeCatalogOperatorName(country, String(item?.name || '').trim());
+        if (!name || name.length > 120) continue;
+        const key = name.toLowerCase().replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+        if (!/^[a-z0-9-]{2,100}$/.test(key)) continue;
+        byId.set(String(item.id), { providerOperatorId: String(item.id), name, operatorKey: key });
+      }
+      if (pageOperators.length < pageSize) break;
+      if (page === maxPages) truncated = true;
+    }
+
+    const operators = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const preview = {
+      verified: true,
+      imported: false,
+      environment: /preprod/i.test(DTONE_API_BASE_URL) ? 'pre-production' : 'configured',
+      countryIsoCode,
+      country,
+      pagesChecked,
+      providerOperatorsSeen: totalSeen,
+      operatorCount: operators.length,
+      newOperators: null,
+      alreadyPresent: null,
+      truncated,
+      complete: !truncated,
+      importRequiresExplicitConfirmation: true,
+      operators,
+      activationChanged: false,
+      transactionCreated: false,
+      note: truncated
+        ? 'The provider result reached the 20-page safety limit. This incomplete list cannot be imported.'
+        : 'Preview only. Explicit confirmation stores provider operator identities as inactive; it does not activate networks or products.',
+    };
+    if (!confirmImport) return res.json(preview);
+    if (truncated) {
+      return res.status(409).json({ ...preview, error: 'Incomplete provider operator results cannot be imported.' });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const countryRow = await client.query(
+        'SELECT destination_currency FROM country_registry WHERE country_code=$1 FOR SHARE',
+        [country]
+      );
+      if (countryRow.rowCount !== 1 ||
+          String(countryRow.rows[0].destination_currency).trim() !== countryCurrency(country)) {
+        throw new Error('Canonical country registry is missing or has a conflicting destination currency.');
+      }
+
+      let importedCount = 0;
+      let identityUpdatedCount = 0;
+      let alreadyPresentCount = 0;
+      const conflicts = [];
+      for (const operator of operators) {
+        const byProviderId = await client.query(
+          'SELECT id,country_code,operator_key,display_name,provider_operator_id,active,verified_at FROM country_operators WHERE provider=$1 AND provider_operator_id=$2 FOR UPDATE',
+          ['dtone', operator.providerOperatorId]
+        );
+        if (byProviderId.rowCount > 1) {
+          conflicts.push({ ...operator, reason: 'duplicate_provider_operator_id_in_local_registry' });
+          continue;
+        }
+        if (byProviderId.rowCount === 1) {
+          const existing = byProviderId.rows[0];
+          if (String(existing.country_code).trim() !== country ||
+              String(existing.operator_key).trim() !== operator.operatorKey ||
+              String(existing.display_name).trim().toLowerCase() !== operator.name.toLowerCase()) {
+            conflicts.push({ ...operator, reason: 'provider_operator_id_identity_conflict' });
+            continue;
+          }
+          alreadyPresentCount += 1;
+          continue;
+        }
+
+        const byKey = await client.query(
+          'SELECT id,country_code,operator_key,display_name,provider,provider_operator_id,active,verified_at FROM country_operators WHERE country_code=$1 AND operator_key=$2 FOR UPDATE',
+          [country, operator.operatorKey]
+        );
+        if (byKey.rowCount > 1) {
+          conflicts.push({ ...operator, reason: 'duplicate_country_operator_key' });
+          continue;
+        }
+        if (byKey.rowCount === 1) {
+          const existing = byKey.rows[0];
+          if (String(existing.display_name).trim().toLowerCase() !== operator.name.toLowerCase() ||
+              String(existing.provider || '').trim().toLowerCase() !== 'dtone' ||
+              (existing.provider_operator_id && String(existing.provider_operator_id) !== operator.providerOperatorId) ||
+              (existing.provider_operator_id == null && (existing.active || existing.verified_at))) {
+            conflicts.push({ ...operator, reason: 'existing_operator_identity_requires_manual_review' });
+            continue;
+          }
+          if (existing.provider_operator_id == null) {
+            const updated = await client.query(
+              'UPDATE country_operators SET provider_operator_id=$1,updated_at=NOW() WHERE id=$2 AND provider_operator_id IS NULL AND active=FALSE AND verified_at IS NULL RETURNING id',
+              [operator.providerOperatorId, existing.id]
+            );
+            if (updated.rowCount !== 1) {
+              conflicts.push({ ...operator, reason: 'operator_identity_changed_during_sync' });
+              continue;
+            }
+            identityUpdatedCount += 1;
+          } else {
+            alreadyPresentCount += 1;
+          }
+          continue;
+        }
+
+        const inserted = await client.query(
+          'INSERT INTO country_operators (country_code,provider,provider_operator_id,operator_key,display_name,active,verified_at) VALUES($1,$2,$3,$4,$5,FALSE,NULL) ON CONFLICT(country_code,operator_key) DO NOTHING RETURNING id',
+          [country, 'dtone', operator.providerOperatorId, operator.operatorKey, operator.name]
+        );
+        if (inserted.rowCount !== 1) {
+          conflicts.push({ ...operator, reason: 'operator_insert_conflict' });
+          continue;
+        }
+        await client.query(
+          'INSERT INTO country_operator_localizations(operator_id,language_code,display_name) VALUES($1,$2,$3) ON CONFLICT(operator_id,language_code) DO NOTHING',
+          [inserted.rows[0].id, 'en', operator.name]
+        );
+        importedCount += 1;
+      }
+
+      if (conflicts.length) {
+        throw new Error('Operator sync found identity conflicts; all local changes were rolled back. Review conflicts before retrying: ' +
+          conflicts.map(item => item.providerOperatorId + ':' + item.reason).join(', '));
+      }
+      await client.query('COMMIT');
+      return res.json({
+        ...preview,
+        imported: true,
+        newOperators: importedCount,
+        identityUpdatedCount,
+        alreadyPresent: alreadyPresentCount,
+        activationChanged: false,
+        transactionCreated: false,
+        note: 'Provider operator identities were stored idempotently as inactive. No product, operator, or country was activated.',
+      });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    console.error('DT One inactive operator sync failed:', error.message);
+    return res.status(409).json({
+      imported: false,
+      error: error.message || 'Could not safely synchronize provider operators.',
+      activationChanged: false,
+      transactionCreated: false,
+    });
+  }
+});
+
 app.get('/api/admin/dtone/products', requireAdmin, async (req, res) => {
   if (!DTONE_API_KEY || !DTONE_API_SECRET) {
     return res.status(503).json({ error: 'DT One credentials are not configured.' });
