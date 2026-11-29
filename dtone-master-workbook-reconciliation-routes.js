@@ -91,7 +91,7 @@ function registerDtOneMasterWorkbookRoutes({
 
   let workerPromise = null;
   function startWorker() {
-    if (!pool || workerPromise) return;
+    if (!pool || !dtoneApiBaseUrlExplicit || !apiOrigin || workerPromise) return;
     workerPromise = runWorker()
       .catch((error) => {
         console.error('DT One master reconciliation worker stopped:', {
