@@ -4065,7 +4065,7 @@ small{color:#555}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f
 <label for="key">Admin API key</label>
 <input id="key" type="password" autocomplete="off" required>
 <small>The key is sent only to this PGNT backend for this request and is not saved by this page. Do not share it in chat or screenshots.</small>
-<button type="submit">Verify selected product (read-only)</button><button type="button" id="checkDatabase">Verify database price and fees (read-only)</button><button type="button" id="importCatalogProduct">Import verified product into catalog (keep disabled)</button><button type="button" id="refreshCatalogPrices">Refresh verified prices for existing disabled product</button><label for="catalogCountry">Destination country</label><select id="catalogCountry" style="width:100%;padding:12px;font:inherit"><option value="AFG">Afghanistan (AFN)</option><option value="PAK">Pakistan (PKR)</option><option value="IND">India (INR)</option><option value="BGD">Bangladesh (BDT)</option></select><label for="operatorSearch">Network (optional)</label><select id="operatorSearch" style="width:100%;padding:12px;font:inherit"><option value="ALL">All networks in selected country</option></select><button type="button" id="discoverOperators">Load network list (read-only)</button><button type="button" id="discover">Find products in selected country</button><button type="button" id="autoBuildCountryCatalog">Automatically build selected country catalog (preview first)</button><label style="display:flex;gap:8px;align-items:center"><input id="confirmCountryCatalogImport" type="checkbox" style="width:auto"> I confirm importing all valid new products for this country as DISABLED</label>
+<button type="submit">Verify selected product (read-only)</button><button type="button" id="checkDatabase">Verify database price and fees (read-only)</button><button type="button" id="importCatalogProduct">Import verified product into catalog (keep disabled)</button><button type="button" id="refreshCatalogPrices">Refresh verified prices for existing disabled product</button><label for="catalogCountry">Destination country</label><select id="catalogCountry" style="width:100%;padding:12px;font:inherit"><option value="AFG">Afghanistan (AFN)</option><option value="PAK">Pakistan (PKR)</option><option value="IND">India (INR)</option><option value="BGD">Bangladesh (BDT)</option></select><label for="operatorSearch">Network (optional)</label><select id="operatorSearch" style="width:100%;padding:12px;font:inherit"><option value="ALL">All networks in selected country</option></select><button type="button" id="discoverOperators">Load network list (read-only)</button><button type="button" id="syncOperators">Sync all DT One networks (preview first)</button><label style="display:flex;gap:8px;align-items:center"><input id="confirmOperatorSync" type="checkbox" style="width:auto"> I confirm saving all discovered networks as INACTIVE</label><button type="button" id="discover">Find products in selected country</button><button type="button" id="autoBuildCountryCatalog">Automatically build selected country catalog (preview first)</button><label style="display:flex;gap:8px;align-items:center"><input id="confirmCountryCatalogImport" type="checkbox" style="width:auto"> I confirm importing all valid new products for this country as DISABLED</label>
 <hr>
 <h2>Sandbox transaction test</h2>
 <p>This uses DT One pre-production only. It does not charge a customer or activate a product. Run only after confirming this is your sandbox account.</p>
@@ -4416,6 +4416,34 @@ document.getElementById('discoverOperators').addEventListener('click',async()=>{
   result.textContent=JSON.stringify({environment:data.environment,countryIsoCode:data.countryIsoCode,operatorCount:data.operatorCount,operators:data.operators,transactionCreated:false,catalogActivation:'unchanged'},null,2);
  } catch(error) { result.textContent='Could not load network list: '+error.message; }
  finally { key.value=''; button.disabled=false; }
+});
+let operatorSyncPreviewReady=false;
+document.getElementById('syncOperators').addEventListener('click',async()=>{
+ if(!key.value){result.textContent='Enter the admin API key first.';return;}
+ const button=document.getElementById('syncOperators');
+ const country=document.getElementById('catalogCountry').value;
+ const confirmed=operatorSyncPreviewReady&&document.getElementById('confirmOperatorSync').checked;
+ button.disabled=true;
+ try{
+  result.textContent=confirmed?'Saving all verified DT One networks as INACTIVE…':'Preparing the complete DT One network list for review…';
+  const data=await adminRequest('/api/admin/dtone/operators/sync-country',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({country_iso_code:country,confirmImport:confirmed})
+  });
+  result.textContent=JSON.stringify(data,null,2);
+  if(!confirmed&&data.verified&&data.complete&&data.importRequiresExplicitConfirmation){
+   operatorSyncPreviewReady=true;
+   button.textContent='Confirm and save '+data.operatorCount+' networks as INACTIVE';
+  }else if(confirmed&&data.imported){
+   operatorSyncPreviewReady=false;
+   document.getElementById('confirmOperatorSync').checked=false;
+   button.textContent='Sync all DT One networks (preview first)';
+   const select=document.getElementById('operatorSearch');
+   select.replaceChildren(new Option('All networks in selected country','ALL'));
+   for(const operator of data.operators||[])select.add(new Option(operator.name,operator.name));
+  }
+ }catch(error){result.textContent='Could not synchronize DT One networks: '+error.message;}
+ finally{key.value='';button.disabled=false;}
 });
 autoBuildCountryCatalog.addEventListener('click',async()=>{
  if(!key.value){result.textContent='Enter the admin API key first.';return;}
