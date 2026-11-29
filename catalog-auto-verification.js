@@ -16,8 +16,7 @@ const OPERATOR_ALIASES = Object.freeze({
   AF: Object.freeze({ 'ATOMA AFGHANISTAN': 'ATOMA' }),
 });
 const SUPPORTED_PRODUCT_TYPES = new Set(['FIXED_VALUE_RECHARGE']);
-const MIN_FIXED_RECHARGE_AMOUNT = 75;
-const MAX_FIXED_RECHARGE_AMOUNT = 3000;
+const { classifyDtOneMobileProduct } = require('./dtone-mobile-product');
 
 function normalizeOperator(country, value) {
   const label = String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
@@ -82,6 +81,23 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
     reasons.push('unsupported_product_type');
   }
 
+  const normalizeProductName = value => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase();
+  const catalogProductName = normalizeProductName(catalog.product_name ?? catalog.productName);
+  const providerProductName = normalizeProductName(providerProduct.name);
+  if (!catalogProductName) reasons.push('missing_catalog_product_name');
+  if (!providerProductName) reasons.push('missing_provider_product_name');
+  if (catalogProductName && providerProductName && catalogProductName !== providerProductName) {
+    reasons.push('product_name_mismatch');
+  }
+  const metadata = classifyDtOneMobileProduct(providerProduct);
+  if (!metadata.eligible) reasons.push(...metadata.reasons);
+  if (Number(catalog.service_id ?? catalog.serviceId) !== metadata.serviceId ||
+      Number(catalog.subservice_id ?? catalog.subserviceId) !== metadata.subserviceId ||
+      String(catalog.product_type ?? catalog.productType ?? '').trim().toUpperCase() !== providerType ||
+      String(catalog.customer_category ?? catalog.customerCategory ?? '').trim().toUpperCase() !== metadata.customerCategory) {
+    reasons.push('catalog_product_classification_mismatch');
+  }
+
   const amountValue = providerProduct.destination?.amount ??
     providerProduct.benefits?.[0]?.amount?.base;
   const providerAmount = Number(
@@ -89,8 +105,7 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
       ? amountValue.base ?? amountValue.min
       : amountValue
   );
-  if (!Number.isFinite(providerAmount) || !Number.isSafeInteger(providerAmount) ||
-      providerAmount < MIN_FIXED_RECHARGE_AMOUNT || providerAmount > MAX_FIXED_RECHARGE_AMOUNT ||
+  if (!Number.isSafeInteger(providerAmount) || providerAmount <= 0 ||
       Number(catalog.amount) !== providerAmount) {
     reasons.push('denomination_mismatch');
   }
@@ -116,6 +131,15 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
       operator: providerOperator,
       currency: providerCurrency,
       productType: providerType,
+      productName: providerProductName,
+      productDescription: String(providerProduct.description || '').trim(),
+      serviceId: metadata.serviceId,
+      serviceName: metadata.serviceName,
+      subserviceId: metadata.subserviceId,
+      subserviceName: metadata.subserviceName,
+      customerCategory: metadata.customerCategory,
+      tags: metadata.tags,
+      benefitTypes: metadata.benefitTypes,
       amount: providerAmount,
       retailPriceEurCents: retailCents,
       wholesalePriceEurCents: wholesaleCents,
@@ -126,4 +150,13 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
   };
 }
 
-module.exports = { evaluateDtOneCatalogMatch };
+function normalizeCatalogOperatorName(country, value) {
+  const code = String(country || '').trim().toUpperCase();
+  const label = String(value || '').trim().replace(/\s+/g, ' ');
+  const normalized = normalizeOperator(code, label);
+  // Explicit provider alias confirmed by the existing ATOMA product fixture.
+  // Do not strip arbitrary country suffixes: that could merge distinct operators.
+  return code === 'AF' && normalized === 'ATOMA' ? 'ATOMA' : label;
+}
+
+module.exports = { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName };

@@ -2,18 +2,24 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { evaluateDtOneCatalogMatch } = require('../catalog-auto-verification');
+const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('../catalog-auto-verification');
 
 function catalog(overrides = {}) {
   return {
     id: 12, product_id: '7194', country: 'AF', operator: 'ATOMA',
-    amount: 115, currency: 'AFN', active: false, ...overrides,
+    amount: 115, currency: 'AFN', active: false,
+    product_name: '115 AFN', service_id: 1, subservice_id: 11,
+    product_type: 'FIXED_VALUE_RECHARGE', customer_category: 'AIRTIME', ...overrides,
   };
 }
 function provider(overrides = {}) {
   return {
     id: 7194,
+    name: '115 AFN',
     type: 'FIXED_VALUE_RECHARGE',
+    service: { id: 1, name: 'Mobile', subservice: { id: 11, name: 'Airtime' } },
+    tags: ['AIRTIME'],
+    benefits: [{ type: 'CREDITS', unit: 'AFN' }],
     operator: { id: 88, name: 'ATOMA Afghanistan', country: { iso_code: 'AFG' } },
     destination: { amount: 115, unit: 'AFN' },
     prices: { retail: { amount: 2.10, unit: 'EUR' }, wholesale: { amount: 1.89, unit: 'EUR' } },
@@ -87,16 +93,75 @@ test('fails closed for incomplete provider payloads', () => {
   assert.equal(evaluateDtOneCatalogMatch(catalog(), {}).verified, false);
 });
 
-test('only auto-verifies fixed recharge denominations that are integer values from 75 to 3000', () => {
+test('auto-verifies only supported fixed recharge products with exact positive integer denominations', () => {
   for (const remote of [
     provider({ type: 'RANGED_VALUE_RECHARGE' }),
     provider({ type: 'FIXED_VALUE_PIN_PURCHASE' }),
-    provider({ destination: { amount: 74, unit: 'AFN' } }),
-    provider({ destination: { amount: 3001, unit: 'AFN' } }),
+    provider({ destination: { amount: 0, unit: 'AFN' } }),
+    provider({ destination: { amount: -1, unit: 'AFN' } }),
     provider({ destination: { amount: 115.5, unit: 'AFN' } }),
   ]) {
     const result = evaluateDtOneCatalogMatch(catalog(), remote);
     assert.equal(result.verified, false);
     assert.ok(result.reasons.includes(remote.type === 'FIXED_VALUE_RECHARGE' ? 'denomination_mismatch' : 'unsupported_product_type'));
   }
+});
+
+test('fixed recharge verification accepts exact provider denominations below 75 and above 3000', () => {
+  const cases = [
+    ['AF', 'AFG', 'AFN', 'ATOMA'],
+    ['PK', 'PAK', 'PKR', 'Jazz'],
+    ['IN', 'IND', 'INR', 'Airtel'],
+    ['BD', 'BGD', 'BDT', 'Grameenphone'],
+  ];
+  for (const [country, providerCountry, currency, operator] of cases) {
+    for (const amount of [1, 74, 75, 3000, 3001, 5000]) {
+      const local = catalog({ country, currency, operator, amount });
+      const remote = provider({
+        operator: { id: 88, name: operator, country: { iso_code: providerCountry } },
+        destination: { amount, unit: currency },
+      });
+      assert.equal(evaluateDtOneCatalogMatch(local, remote).verified, true, country + ':' + amount);
+      assert.equal(evaluateDtOneCatalogMatch(
+        { ...local, amount: amount + 1 },
+        remote,
+      ).verified, false, country + ':' + amount + ':catalog denomination mismatch');
+    }
+  }
+});
+
+
+test('canonicalizes only the explicit Afghanistan ATOMA alias', () => {
+  assert.equal(normalizeCatalogOperatorName('AF', ' ATOMA Afghanistan '), 'ATOMA');
+  assert.equal(normalizeCatalogOperatorName('AF', 'ATOMA'), 'ATOMA');
+  assert.equal(normalizeCatalogOperatorName('PK', 'ATOMA Pakistan'), 'ATOMA Pakistan');
+  assert.equal(normalizeCatalogOperatorName('AF', 'Roshan Afghanistan'), 'Roshan Afghanistan');
+});
+
+
+test('rejects product-name mismatch even when provider ID and denomination match', () => {
+  const result = evaluateDtOneCatalogMatch(catalog(), provider({ name: 'Different 115 AFN' }));
+  assert.equal(result.verified, false);
+  assert.ok(result.reasons.includes('product_name_mismatch'));
+});
+
+test('rejects a catalog row without stored provider product name or classification metadata', () => {
+  const result = evaluateDtOneCatalogMatch(catalog({
+    product_name: null,
+    service_id: null,
+    subservice_id: null,
+    product_type: null,
+    customer_category: null,
+  }), provider());
+  assert.equal(result.verified, false);
+  assert.ok(result.reasons.includes('missing_catalog_product_name'));
+  assert.ok(result.reasons.includes('catalog_product_classification_mismatch'));
+});
+
+test('rejects provider product from another service or subservice', () => {
+  const utilities = evaluateDtOneCatalogMatch(catalog(), provider({
+    service: { id: 3, name: 'Utilities', subservice: { id: 36, name: 'Television' } },
+  }));
+  assert.equal(utilities.verified, false);
+  assert.ok(utilities.reasons.includes('not_mobile_service'));
 });

@@ -116,3 +116,11 @@ test('admin creates opaque referral invite links with a fixed seven-cent reward 
   assert.match(server, /VALUES \(\$1,\$2,\$3,7,\$4,FALSE,\$5,NOW\(\)\)/);
   assert.doesNotMatch(html, /active\s*:\s*true|rewardEurCents\s*:\s*(?!7\b)\d+/);
 });;
+
+
+test('owner dashboard renders the queue and pricing buttons required by its event handlers', () => {
+  assert.match(html, /id="loadQueue"/);
+  assert.match(html, /id="loadPricing"/);
+  assert.match(html, /loadQueueButton\.addEventListener\('click'/);
+  assert.match(html, /loadPricingButton\.addEventListener\('click'/);
+});

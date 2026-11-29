@@ -64,10 +64,28 @@ CREATE TABLE IF NOT EXISTS product_catalog (
     CHECK (price_eur_cents > 0),
   wholesale_price_eur_cents INTEGER
     CHECK (wholesale_price_eur_cents IS NULL OR wholesale_price_eur_cents > 0),
+  product_name TEXT,
+  product_description TEXT,
+  service_id INTEGER,
+  service_name VARCHAR(80),
+  subservice_id INTEGER,
+  subservice_name VARCHAR(80),
+  product_type VARCHAR(40),
+  customer_category VARCHAR(20),
+  product_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  benefit_types JSONB NOT NULL DEFAULT '[]'::jsonb,
   bonus_amount NUMERIC(18,2) NOT NULL DEFAULT 0,
   active BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (country, operator, amount, currency)
+  UNIQUE (country, operator, amount, currency),
+  CONSTRAINT product_catalog_mobile_product_type_check
+    CHECK (product_type IS NULL OR product_type IN ('FIXED_VALUE_RECHARGE','RANGED_VALUE_RECHARGE')),
+  CONSTRAINT product_catalog_customer_category_check
+    CHECK (customer_category IS NULL OR customer_category IN ('AIRTIME','INTERNET')),
+  CONSTRAINT product_catalog_product_tags_array_check
+    CHECK (jsonb_typeof(product_tags) = 'array'),
+  CONSTRAINT product_catalog_benefit_types_array_check
+    CHECK (jsonb_typeof(benefit_types) = 'array')
 );
 
 -- Safety for an older product_catalog table.
@@ -100,6 +118,38 @@ ALTER TABLE product_catalog
 
 ALTER TABLE product_catalog
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS product_name TEXT;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS product_description TEXT;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS service_id INTEGER;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS service_name VARCHAR(80);
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS subservice_id INTEGER;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS subservice_name VARCHAR(80);
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS product_type VARCHAR(40);
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS customer_category VARCHAR(20);
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS product_tags JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS benefit_types JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 
 
 -- =========================================================

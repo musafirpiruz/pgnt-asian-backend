@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const adminPanel = fs.readFileSync(path.join(__dirname, '..', 'admin-panel.html'), 'utf8');
 
 test('DT One product discovery supports all four requested country ISO codes', () => {
   for (const code of ['AFG', 'PAK', 'IND', 'BGD']) {
@@ -77,7 +78,7 @@ test('product discovery explicitly flags a partial result when the page safety l
   assert.match(route, /if \(page === 20\) truncated = true/);
   assert.match(route, /truncated,/);
   assert.match(route, /complete: !truncated/);
-  assert.match(route, /Partial read-only search/);
+  assert.match(route, /Partial read-only Mobile catalog search/);
 });
 
 
@@ -116,7 +117,8 @@ test('automatic country catalog sync deduplicates DT One product IDs and denomin
   const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
   const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
   const route = server.slice(start, end);
-  assert.match(route, /existingIdSet\.has\(product\.productId\)/);
+  assert.match(route, /existingById\.get\(product\.productId\)/);
+  assert.match(route, /metadataUpdates\.push\(product\)/);
   assert.match(route, /byDenomination\.has\(key\)/);
   assert.match(route, /ON CONFLICT DO NOTHING/);
   assert.match(route, /manual review required/);
@@ -234,4 +236,176 @@ test('DT One product discovery remains a read-only candidate search, not an appr
   assert.match(route, /catalogActivation: 'unchanged'/);
   assert.match(route, /transactionCreated: false/);
   assert.doesNotMatch(route, /UPDATE product_catalog SET active\s*=\s*TRUE/);
+});
+
+
+test('new manual DT One imports create an inactive operator and product mapping in the same transaction', () => {
+  assert.match(server, /async function ensureCatalogOperatorMapping\(client, country, operatorName, productCatalogId\)/);
+  const start = server.indexOf("app.post('/api/admin/catalog/:productId/import', requireAdmin");
+  const end = server.indexOf("// Automatically discover and prepare every valid product", start);
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.match(route, /await client\.query\('BEGIN'\)/);
+  assert.match(route, /ensureCatalogOperatorMapping\(client, country, operator, inserted\.rows\[0\]\.id\)/);
+  assert.match(route, /classifyDtOneMobileProduct\(providerProduct\)/);
+  assert.match(route, /product_name, product_description/);
+  assert.match(route, /product_tags, benefit_types/);
+  assert.match(route, /classification\.eligible/);
+  assert.match(route, /await client\.query\('COMMIT'\)/);
+  assert.match(route, /activationChanged: false/);
+});
+
+test('country catalog batch import links every newly inserted disabled product to its operator', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.match(route, /ensureCatalogOperatorMapping\(\s*client, result\.rows\[0\]\.country, result\.rows\[0\]\.operator, result\.rows\[0\]\.id\s*\)/);
+  assert.match(route, /active, updated_at\)/);
+  assert.match(route, /FALSE, NOW\(\)/);
+  assert.match(route, /productsRemainDisabled: true/);
+  assert.match(route, /transactionCreated: false/);
+  assert.match(route, /paymentCreated: false/);
+});
+
+test('operator mapping helper refuses currency conflicts and never activates country, operator, or product', () => {
+  const start = server.indexOf('async function ensureCatalogOperatorMapping(');
+  const end = server.indexOf('// Import one verified DT One product', start);
+  assert.ok(start >= 0 && end > start);
+  const helper = server.slice(start, end);
+  assert.match(helper, /country_registry WHERE country_code=\$1/);
+  assert.match(helper, /countryCurrency\(countryCode\)/);
+  assert.match(helper, /provider_operator_id,operator_key,display_name,active,verified_at/);
+  assert.match(helper, /VALUES\(\$1,'dtone',NULL,\$2,\$3,FALSE,NULL\)/);
+  assert.match(helper, /product_catalog_id,active,verified_at/);
+  assert.match(helper, /VALUES\(\$1,\$2,\$3,FALSE,NULL\)/);
+  assert.doesNotMatch(helper, /SET\s+(?:active|verified_at)\s*=\s*TRUE/i);
+});
+
+
+test('ATOMA Afghanistan alias maps to the canonical operator and is included only by explicit AF alias matching', () => {
+  assert.match(server, /normalizeCatalogOperatorName\(countryCode, operatorName\)/);
+  const start = server.indexOf('const candidates=await pool.query');
+  const end = server.indexOf('const items=[];', start);
+  const query = server.slice(start, end);
+  assert.match(query, /UPPER\(BTRIM\(p\.operator\)\)='ATOMA AFGHANISTAN'/);
+  assert.match(query, /UPPER\(BTRIM\(\$5\)\)='ATOMA'/);
+  assert.match(query, /NOT EXISTS/);
+});
+
+
+test('DT One catalog sync requests Mobile service and stores authoritative product metadata', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  const route = server.slice(start, end);
+  assert.match(route, /url\.searchParams\.set\('service_id', '1'\)/);
+  assert.match(route, /classifyDtOneMobileProduct\(item\)/);
+  assert.match(route, /productName: classification\.productName/);
+  assert.match(route, /productType: classification\.productType/);
+  assert.match(route, /customerCategory: classification\.customerCategory/);
+  assert.match(route, /product_name, product_description/);
+  assert.match(route, /metadataUpdateCount: metadataUpdates\.length/);
+  assert.match(route, /confirmImport/);
+});
+
+test('DT One catalog sync excludes unsupported service categories and voice-only bundles', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  const route = server.slice(start, end);
+  assert.match(route, /classification\.eligible/);
+  assert.match(route, /excludedReasonCounts/);
+  assert.match(route, /Only Mobile\/Airtime and Mobile\/Data products plus bundles with a DATA benefit/);
+  assert.match(server, /ranged_product_requires_range_catalog/);
+  assert.match(route, /productType !== 'FIXED_VALUE_RECHARGE'/);
+});
+
+test('DT One product discovery only returns mobile airtime and data candidates', () => {
+  const start = server.indexOf("app.get('/api/admin/dtone/products', requireAdmin");
+  const end = server.indexOf('// Read-only verification of a catalog product', start);
+  const route = server.slice(start, end);
+  assert.match(route, /url\.searchParams\.set\('service_id', '1'\)/);
+  assert.match(route, /classifyDtOneMobileProduct\(product\)/);
+  assert.match(route, /catalogImportEligible: mobileClassification\.eligible/);
+  assert.match(route, /customerCategory: mobileClassification\.customerCategory/);
+  assert.match(route, /Only Airtime, Data, and Bundles with a DATA benefit are returned/);
+});
+
+test('catalog sample and automatic verification compare and persist provider product names and categories', () => {
+  assert.match(server, /p\.product_name,p\.product_description,p\.service_id,p\.service_name,p\.subservice_id,p\.subservice_name/);
+  assert.match(server, /product_name=\$3/);
+  assert.match(server, /product_type=\$9/);
+  assert.match(server, /product_tags=\$11::jsonb/);
+  assert.match(server, /product_name\|\|''\)===String\(row\.product_name\|\|''\)/);
+});
+
+test('product metadata migration is registered and included in the base schema', () => {
+  const migrate = fs.readFileSync(path.join(__dirname, '..', 'migrate.js'), 'utf8');
+  const baseSchema = fs.readFileSync(path.join(__dirname, '..', 'database.sql'), 'utf8');
+  const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '029_dtone_mobile_product_metadata.sql'), 'utf8');
+  assert.match(migrate, /029_dtone_mobile_product_metadata/);
+  for (const column of ['product_name','product_description','service_id','subservice_id','product_type','customer_category','product_tags','benefit_types']) {
+    assert.match(baseSchema, new RegExp('ADD COLUMN IF NOT EXISTS ' + column));
+    assert.match(migration, new RegExp('ADD COLUMN IF NOT EXISTS ' + column));
+  }
+});
+
+
+test('country catalog sync fetches details only for fixed Mobile/Airtime, Data, and Bundle candidates', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  const route = server.slice(start, end);
+  assert.match(route, /const serviceId = Number\(item\?\.service\?\.id\)/);
+  assert.match(route, /const subserviceId = Number\(item\?\.service\?\.subservice\?\.id\)/);
+  assert.match(route, /!\[11, 12, 13\]\.includes\(subserviceId\)/);
+  assert.match(route, /productType !== 'FIXED_VALUE_RECHARGE'/);
+});
+
+
+test('batch preview loads and locks product identity metadata before DT One name verification', () => {
+  const start = server.indexOf("app.post('/api/admin/country-operators/:operatorId/catalog-batch-preview'");
+  const end = server.indexOf('// Small browser page for the owner to run the read-only product check', start);
+  const route = server.slice(start, end);
+  assert.equal((route.match(/p\.product_name,p\.product_description,p\.service_id,p\.service_name/g) || []).length, 2);
+  assert.ok(route.includes("String(row.product_name||'')!==String(original.product_name||'')"));
+  assert.match(route, /evaluateDtOneCatalogMatch\(\{\.\.\.row,active:row\.product_active\},providerProduct\)/);
+});
+
+
+test('admin sample selector displays the verified provider product name', () => {
+  assert.match(adminPanel, /item\.productName\|\|'د محصول نوم نشته'/);
+});
+
+
+test('DT One operator sync previews first and requires explicit confirmation before persistence', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/operators/sync-country'");
+  const end = server.indexOf("app.get('/api/admin/dtone/products', requireAdmin", start);
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.match(route, /confirmImport = req\.body\?\.confirmImport === true/);
+  assert.match(route, /if \(!confirmImport\) return res\.json\(preview\)/);
+  assert.match(route, /if \(truncated\)/);
+  assert.match(route, /country_operator_localizations/);
+  assert.match(route, /provider_operator_id/);
+  assert.match(route, /ON CONFLICT\(country_code,operator_key\) DO NOTHING/);
+  assert.match(route, /await client\.query\('COMMIT'\)/);
+  assert.match(route, /await client\.query\('ROLLBACK'\)/);
+  assert.match(route, /activationChanged: false/);
+  assert.match(route, /transactionCreated: false/);
+  assert.doesNotMatch(route, /active\s*=\s*TRUE|POST.*\/v1\/transactions/i);
+});
+
+test('DT One operator sync rejects provider ID and canonical operator identity conflicts', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/operators/sync-country'");
+  const end = server.indexOf("app.get('/api/admin/dtone/products', requireAdmin", start);
+  const route = server.slice(start, end);
+  assert.match(route, /provider_operator_id_identity_conflict/);
+  assert.match(route, /existing_operator_identity_requires_manual_review/);
+  assert.match(route, /all local changes were rolled back/);
+});
+
+test('admin UI provides a separate explicit confirmation for saving discovered operators inactive', () => {
+  assert.match(server, /id="syncOperators"/);
+  assert.match(server, /id="confirmOperatorSync"/);
+  assert.match(server, /confirmImport:confirmed/);
+  assert.match(server, /Saving all verified DT One networks as INACTIVE/);
 });

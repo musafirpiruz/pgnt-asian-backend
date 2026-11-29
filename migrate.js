@@ -901,6 +901,7 @@ async function runMigration() {
       { version: "026_support_ticket_escalation_inbox", file: "026_support_ticket_escalation_inbox.sql" },
       { version: "027_opaque_referral_links", file: "027_opaque_referral_links.sql" },
       { version: "028_firebase_uid_referral_identity", file: "028_firebase_uid_referral_identity.sql" },
+      { version: "029_dtone_mobile_product_metadata", file: "029_dtone_mobile_product_metadata.sql" },
     ];
     for (const migration of canonicalCountryMigrations) {
       const applied = await client.query(
