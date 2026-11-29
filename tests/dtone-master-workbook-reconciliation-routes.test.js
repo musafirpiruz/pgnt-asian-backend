@@ -56,9 +56,12 @@ test('rate-limit and provider errors pause the run rather than retrying automati
   assert.match(source, /automaticRetry: false/);
 });
 
-test('registers reconciliation staging as migration 037 after independently versioned pricing migrations', () => {
+test('registers reconciliation staging as migration 037 after the current 029 schema on the active branch', () => {
   const runner = fs.readFileSync(path.join(__dirname, '..', 'migrate.js'), 'utf8');
-  assert.match(runner, /version: "037_dtone_master_reconciliation_staging"/);
-  assert.match(runner, /037_dtone_master_reconciliation_staging\.sql/);
-  assert.match(runner, /Keep reconciliation staging after the optional 032-036 pricing\/audit/);
+  const mobileMetadata = runner.indexOf('029_dtone_mobile_product_metadata');
+  const reconciliation = runner.indexOf('037_dtone_master_reconciliation_staging');
+  assert.ok(mobileMetadata >= 0, 'current 029 migration must remain registered');
+  assert.ok(reconciliation > mobileMetadata, '037 must run after current 029');
+  assert.match(runner, /037_dtone_master_reconciliation_staging\\.sql/);
+  assert.doesNotMatch(runner, /032_.*pricing|033_.*pricing|034_.*pricing|035_.*pricing|036_.*pricing/);
 });
