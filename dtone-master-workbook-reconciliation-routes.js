@@ -198,6 +198,7 @@ function registerDtOneMasterWorkbookRoutes({
             apiOrigin + '/v1/products/' + encodeURIComponent(item.product_id),
             {
               method: 'GET',
+              redirect: 'error',
               headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
               signal: AbortSignal.timeout(20000),
             }
