@@ -1,6 +1,6 @@
 # PGNT ASIAN TOPUP — Project Handover Checkpoint
 
-Last verified: 2026-11-29 (UTC, after APK artifact verification)
+Last verified: 2026-11-29 (UTC, after Call/Contacts audit and read-only SIP provider due diligence)
 
 ## Current working point
 - Repository: `musafirpiruz/pgnt-asian-backend`
@@ -10,8 +10,9 @@ Last verified: 2026-11-29 (UTC, after APK artifact verification)
 - Base branch: `feature/referral-links-no-manual-codes`
 - Latest app/backend code commit: `f887b73371c53a8032270790369661f57a427692`.
 - Latest workflow-only fix commit: `a37457f615a6267a86e7e68af7e278b44d6286de` (switch Android build JDK from 17 to 21 after confirmed Android Lint runtime crash).
-- Latest PR head verified on 2026-11-29: `9b5e37a4b992ce8755a3177c013a3c1c9e3bb953`; latest functional code/workflow fix: `a37457f615a6267a86e7e68af7e278b44d6286de`.
-- PR state at checkpoint: OPEN, DRAFT, UNMERGED. No merge/deploy/production action.
+- Latest PR head verified on 2026-11-29: `a4a6ed191f1d1275db00ab5b16294878f049f20f`; this supersedes the earlier `9b5e37a...` checkpoint.
+- PR state at checkpoint: OPEN, DRAFT, UNMERGED; GitHub reports mergeable. No merge/deploy/production action.
+- Latest CI on current PR head `a4a6ed1...`: Backend Tests SUCCESS; Backend Syntax Check SUCCESS; Android APK workflow SUCCESS including Dart Analyze, APK build, verification, and upload. Workflow runs: `46312444193`, `46312444189`, `46312444221`.
 - Changed files at prior code checkpoint: 22; workflow and handover files have since been updated.
 - Latest CI for code commit `f887b733...`: Backend Syntax Check SUCCESS; Backend Tests SUCCESS (398 passed / 0 failed); Dart Analyze SUCCESS.
 - APK workflow run `46216347496` for `f887b733...` FAILED at `:firebase_core:lintVitalAnalyzeRelease`; Android Lint crashed with `NoSuchMethodError: java.util.List.removeLast()` under JDK 17. Dart analysis had passed; APK verification/upload were skipped.
@@ -92,5 +93,25 @@ Last verified: 2026-11-29 (UTC, after APK artifact verification)
 5. Then inspect DT One service/subservice identifiers and DATA benefit shapes, compare coverage against approved Excel data, and scope ranged products end-to-end. Keep products inactive until verified.
 6. Keep PR #255 open and draft. Ask before merge, production migration, deployment, or product/operator/country activation.
 
+## International Calling Provider due diligence (2026-11-29)
+- 🟢 Read-only public-source review completed for SIPTraffic and MyVoipTraffic; no account was created, no credentials requested, no deposit made, and no test/live calls placed.
+- 🟢 SIPTraffic public documentation confirms prepaid EUR/USD accounts, SIP server sip.siptraffic.com, username/password or fixed-IP authentication, Bronze/Silver/Gold route tiers, per-second billing, and access to account rate lists, invoices and CDRs. It says approved clients can make a few test calls before prepayment. Public docs reviewed: https://www.siptraffic.com/product/wholesale_voip and https://www.siptraffic.com/calling-rates/.
+- 🟡 SIPTraffic is the more practical first candidate for a controlled technical evaluation because test calls are advertised before prepayment and the service offers route quality tiers. The public pages reviewed do not establish a specific minimum deposit, a documented customer-facing REST API/webhook for live call events, explicit reseller/white-label permission, or contractual support for this exact PGNT use case. Obtain written confirmation before choosing it.
+- 🟢 MyVoipTraffic public docs confirm wholesale SIP termination, EUR/USD prepaid accounts, SIP, real-time CDR/account portal, 1/1 billing and minimum top-up EUR/USD 300. Signup page says only businesses or registered organizations may apply and requires company registration documents. Public docs: https://www.myvoiptraffic.com/about and https://www.myvoiptraffic.com/signup.
+- 🟡 MyVoipTraffic appears less suitable for an initial low-risk PGNT pilot because of the EUR 300 minimum top-up and business-document requirement, despite the published CDR portal and per-second billing.
+- 🟡 SIPTraffic published rate table dated 2026-11-03 includes the four target countries and mobile operator rows. Displayed general EUR/min values include Afghanistan mobile AWCC 0.1076, Etisalat 0.1205, MTN 0.1038, Roshan 0.1200; Pakistan mobile Jazz 0.0389, Telenor 0.0489, Ufone 0.0519, Zong 0.0389; India mobile Airtel 0.0215, BSNL 0.0190, Jio 0.0215, Vodafone Idea 0.0215; Bangladesh mobile Banglalink 0.0170, Grameenphone 0.0108, Robi 0.0109. Route tier affects prices; these are published tariff figures only, not verified call quality or PGNT selling prices.
+- 🟡 SIPTraffic Silver and Gold pages also show distinct route-specific rates; do not select a route solely by cheapest price. A/B test call quality, answer-seizure ratio, post-dial delay, CLI presentation, ASR, PDD, CDR timing, rounding and actual billed seconds for each mobile network.
+- 🔴 No provider is approved or integrated yet. A wholesale SIP trunk is not by itself a complete mobile-app calling service. PGNT still needs a controlled SIP/softswitch or media gateway, authenticated call-session API, real-time duration/credit enforcement, signed/validated CDR reconciliation, fraud/abuse controls, emergency/special-number blocking, and customer support/reconciliation workflows.
+- 🔴 Do not place SIP credentials in Flutter. Keep credentials server-side in protected secret storage; do not ask the user to paste secrets into chat.
+- 🔴 No provider account, provider contract, production code, rate settings, wallet financial writes, real calls, deposits, or deployment have been created/performed.
+
+## Updated exact next step
+1. Keep PR #255 open and draft; no merge, deploy, migration, or activation.
+2. Complete provider due diligence by confirming in writing with SIPTraffic: minimum deposit and refund/expiry terms; whether PGNT may resell/offer paid consumer calling; SIP trunk concurrency and CPS limits; live CDR/API access or supported integration method; real-time call termination capability or recommended softswitch; CLI/ANI rules; permitted traffic countries and compliance documents; and per-operator route quality/SLA for AFG, PAK, IND, BGD.
+3. Do not pay or create a provider account until the user explicitly approves that step. Public information alone does not constitute provider approval.
+4. After provider suitability is evidenced, design and implement one isolated server-side call-session/billing milestone on the existing project branch; do not enable customer calls or wallet deductions until idempotency, atomic reservation/debit, CDR reconciliation, and test coverage pass.
+5. Restore/port the existing Call/Contacts UI from PR #250 only after aligning it with the approved paid-calling architecture; preserve local read-only contacts. Do not merge PR #250 wholesale.
+6. After the call milestone is verified, continue with read-only DT One operator preview for AFG, PAK, IND, BGD, then Excel/provider catalog comparison and ranged products.
+
 ## New-chat instruction
-Start from this checkpoint and latest live PR #255 head. APK CI and artifact verification are complete; do not repeat them. Continue with the read-only DT One operator preview for AFG, PAK, IND, and BGD. If no authenticated Admin Panel session is available, request the user's non-secret preview JSON output. Do not perform sync/import, activation, merge, migration, or deployment without explicit approval.
+Start from the latest live PR #255 head a4a6ed191f1d1275db00ab5b16294878f049f20f. Current-head CI is green. Call/Contacts code audit and public SIP provider due diligence are complete, but no provider is approved or integrated. Continue with written SIPTraffic suitability confirmation; do not create accounts, pay deposits, request secrets, make calls, or deploy without explicit user approval. Keep PR #255 open and draft.
