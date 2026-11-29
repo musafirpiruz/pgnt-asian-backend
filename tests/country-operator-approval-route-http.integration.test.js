@@ -47,11 +47,11 @@ async function insertCatalogRow(db, operatorName, amount, productId) {
       (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,
        product_name,product_description,service_id,service_name,subservice_id,subservice_name,
        product_type,customer_category,product_tags,benefit_types,active,updated_at)
-     VALUES ('AF',$1,$2,'AFN',$3,350,300,$2::text || ' AFN',$2::text || ' AFN',
+     VALUES ('AF',$1,$2,'AFN',$3,350,300,$4,$4,
        1,'Mobile',11,'Airtime','FIXED_VALUE_RECHARGE','AIRTIME',
        '["AIRTIME"]'::jsonb,'["CREDITS"]'::jsonb,FALSE,NOW())
      RETURNING id`,
-    [operatorName, amount, productId],
+    [operatorName, amount, productId, String(amount) + ' AFN'],
   );
 }
 
