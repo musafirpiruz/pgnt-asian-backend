@@ -1,8 +1,5 @@
 'use strict';
 
-const PGNT_MIN_AMOUNT = 10;
-const PGNT_MAX_AMOUNT = 3000;
-
 function positiveFiniteNumber(value) {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
@@ -32,10 +29,6 @@ function parseRangedProductCapability(product) {
     return null;
   }
 
-  const selectableMinAmount = minAmount + Math.ceil((Math.max(minAmount, PGNT_MIN_AMOUNT) - minAmount) / increment) * increment;
-  const selectableMaxAmount = minAmount + Math.floor((Math.min(maxAmount, PGNT_MAX_AMOUNT) - minAmount) / increment) * increment;
-  if (selectableMinAmount > selectableMaxAmount) return null;
-
   return Object.freeze({
     productId: product.id == null ? null : String(product.id),
     productType,
@@ -45,10 +38,8 @@ function parseRangedProductCapability(product) {
     maxAmount,
     increment,
     acceptedCalculationModes,
-    pgntMinAmount: PGNT_MIN_AMOUNT,
-    pgntMaxAmount: PGNT_MAX_AMOUNT,
-    selectableMinAmount,
-    selectableMaxAmount,
+    selectableMinAmount: minAmount,
+    selectableMaxAmount: maxAmount,
     active: false,
   });
 }
@@ -56,8 +47,6 @@ function parseRangedProductCapability(product) {
 function isValidRangedDestinationAmount(value, capability) {
   const amount = Number(value);
   if (!Number.isSafeInteger(amount) ||
-      amount < PGNT_MIN_AMOUNT ||
-      amount > PGNT_MAX_AMOUNT ||
       !capability ||
       capability.productType !== 'RANGED_VALUE_RECHARGE' ||
       capability.amountMode !== 'DESTINATION_AMOUNT' ||
@@ -75,8 +64,6 @@ function isValidRangedDestinationAmount(value, capability) {
 }
 
 module.exports = {
-  PGNT_MIN_AMOUNT,
-  PGNT_MAX_AMOUNT,
   parseRangedProductCapability,
   isValidRangedDestinationAmount,
 };
