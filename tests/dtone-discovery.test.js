@@ -374,3 +374,38 @@ test('batch preview loads and locks product identity metadata before DT One name
 test('admin sample selector displays the verified provider product name', () => {
   assert.match(adminPanel, /item\.productName\|\|'د محصول نوم نشته'/);
 });
+
+
+test('DT One operator sync previews first and requires explicit confirmation before persistence', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/operators/sync-country'");
+  const end = server.indexOf("app.get('/api/admin/dtone/products', requireAdmin", start);
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.match(route, /confirmImport = req\.body\?\.confirmImport === true/);
+  assert.match(route, /if \(!confirmImport\) return res\.json\(preview\)/);
+  assert.match(route, /if \(truncated\)/);
+  assert.match(route, /country_operator_localizations/);
+  assert.match(route, /provider_operator_id/);
+  assert.match(route, /ON CONFLICT\(country_code,operator_key\) DO NOTHING/);
+  assert.match(route, /await client\.query\('COMMIT'\)/);
+  assert.match(route, /await client\.query\('ROLLBACK'\)/);
+  assert.match(route, /activationChanged: false/);
+  assert.match(route, /transactionCreated: false/);
+  assert.doesNotMatch(route, /active\s*=\s*TRUE|POST.*\/v1\/transactions/i);
+});
+
+test('DT One operator sync rejects provider ID and canonical operator identity conflicts', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/operators/sync-country'");
+  const end = server.indexOf("app.get('/api/admin/dtone/products', requireAdmin", start);
+  const route = server.slice(start, end);
+  assert.match(route, /provider_operator_id_identity_conflict/);
+  assert.match(route, /existing_operator_identity_requires_manual_review/);
+  assert.match(route, /all local changes were rolled back/);
+});
+
+test('admin UI provides a separate explicit confirmation for saving discovered operators inactive', () => {
+  assert.match(server, /id="syncOperators"/);
+  assert.match(server, /id="confirmOperatorSync"/);
+  assert.match(server, /confirmImport:confirmed/);
+  assert.match(server, /Saving all verified DT One networks as INACTIVE/);
+});
