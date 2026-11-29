@@ -246,6 +246,10 @@ test('new manual DT One imports create an inactive operator and product mapping 
   const route = server.slice(start, end);
   assert.match(route, /await client\.query\('BEGIN'\)/);
   assert.match(route, /ensureCatalogOperatorMapping\(client, country, operator, inserted\.rows\[0\]\.id\)/);
+  assert.match(route, /classifyDtOneMobileProduct\(providerProduct\)/);
+  assert.match(route, /product_name, product_description/);
+  assert.match(route, /product_tags, benefit_types/);
+  assert.match(route, /classification\.eligible/);
   assert.match(route, /await client\.query\('COMMIT'\)/);
   assert.match(route, /activationChanged: false/);
 });
