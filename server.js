@@ -5595,9 +5595,6 @@ app.get('/api/admin/dtone/products', requireAdmin, async (req, res) => {
   const allowedProductTypes = new Set([
     'FIXED_VALUE_RECHARGE',
     'RANGED_VALUE_RECHARGE',
-    'FIXED_VALUE_PIN_PURCHASE',
-    'RANGED_VALUE_PIN_PURCHASE',
-    'RANGED_VALUE_PAYMENT',
   ]);
   if (!/^[A-Z]{3}$/.test(countryIsoCode)) {
     return res.status(400).json({ error: 'country_iso_code must be a three-letter ISO code.' });
@@ -5619,6 +5616,7 @@ app.get('/api/admin/dtone/products', requireAdmin, async (req, res) => {
     for (let page = 1; page <= 20; page += 1) {
       const url = new URL(`${DTONE_API_BASE_URL}/v1/products`);
       url.searchParams.set('country_iso_code', countryIsoCode);
+      url.searchParams.set('service_id', '1');
       url.searchParams.set('per_page', '100');
       url.searchParams.set('page', String(page));
       if (requestedType) url.searchParams.set('type', requestedType);
@@ -5667,6 +5665,10 @@ app.get('/api/admin/dtone/products', requireAdmin, async (req, res) => {
         const countryCode = String(product?.operator?.country?.iso_code || '').toUpperCase();
         const name = String(product?.name || '');
         const productType = String(product?.type || '').trim().toUpperCase();
+        const mobileClassification = classifyDtOneMobileProduct(product);
+        const rangedOnly = mobileClassification.reasons.length === 1 &&
+          mobileClassification.reasons[0] === 'ranged_product_requires_range_catalog';
+        if (!mobileClassification.eligible && !rangedOnly) continue;
         const benefitAmounts = Array.isArray(product?.benefits)
           ? product.benefits.flatMap((benefit) => {
               const amount = benefit?.amount || {};
@@ -5730,6 +5732,12 @@ app.get('/api/admin/dtone/products', requireAdmin, async (req, res) => {
               ...product,
               pgntCapability: {
                 productType: productType || null,
+                customerCategory: mobileClassification.customerCategory,
+                serviceId: mobileClassification.serviceId,
+                subserviceId: mobileClassification.subserviceId,
+                productName: mobileClassification.productName,
+                catalogImportEligible: mobileClassification.eligible,
+                catalogImportReasons: mobileClassification.reasons,
                 amountMode: isRanged ? 'ranged' : 'fixed_or_unclassified',
                 destinationCurrency: product?.destination?.unit || product?.benefits?.[0]?.unit || null,
                 minimumAmount: rangedCapability?.minAmount ?? rangeMin,
@@ -5770,7 +5778,7 @@ app.get('/api/admin/dtone/products', requireAdmin, async (req, res) => {
       products,
       catalogActivation: 'unchanged',
       transactionCreated: false,
-      note: truncated ? 'Partial read-only search: the twenty-page safety limit was reached. Results are incomplete candidates; do not treat them as the full provider catalog.' : 'Read-only search completed within the twenty-page safety limit. Results include DT One product type and available amount-range metadata. Admin approval is per operator/product configuration, not per customer amount; every entered amount is still checked against the provider capability. No product is activated and no transaction is created.',
+      note: truncated ? 'Partial read-only Mobile catalog search: the twenty-page safety limit was reached. Results are incomplete candidates.' : 'Read-only Mobile catalog search. Only Airtime, Data, and Bundles with a DATA benefit are returned. Ranged products are visible for review but are not importable into the fixed-denomination catalog yet. No product is activated and no transaction is created.',
     });
   } catch (error) {
     const errorName = String(error?.name || 'Error').slice(0, 80);
