@@ -7,13 +7,19 @@ const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('../
 function catalog(overrides = {}) {
   return {
     id: 12, product_id: '7194', country: 'AF', operator: 'ATOMA',
-    amount: 115, currency: 'AFN', active: false, ...overrides,
+    amount: 115, currency: 'AFN', active: false,
+    product_name: '115 AFN', service_id: 1, subservice_id: 11,
+    product_type: 'FIXED_VALUE_RECHARGE', customer_category: 'AIRTIME', ...overrides,
   };
 }
 function provider(overrides = {}) {
   return {
     id: 7194,
+    name: '115 AFN',
     type: 'FIXED_VALUE_RECHARGE',
+    service: { id: 1, name: 'Mobile', subservice: { id: 11, name: 'Airtime' } },
+    tags: ['AIRTIME'],
+    benefits: [{ type: 'CREDITS', unit: 'AFN' }],
     operator: { id: 88, name: 'ATOMA Afghanistan', country: { iso_code: 'AFG' } },
     destination: { amount: 115, unit: 'AFN' },
     prices: { retail: { amount: 2.10, unit: 'EUR' }, wholesale: { amount: 1.89, unit: 'EUR' } },
@@ -130,4 +136,32 @@ test('canonicalizes only the explicit Afghanistan ATOMA alias', () => {
   assert.equal(normalizeCatalogOperatorName('AF', 'ATOMA'), 'ATOMA');
   assert.equal(normalizeCatalogOperatorName('PK', 'ATOMA Pakistan'), 'ATOMA Pakistan');
   assert.equal(normalizeCatalogOperatorName('AF', 'Roshan Afghanistan'), 'Roshan Afghanistan');
+});
+
+
+test('rejects product-name mismatch even when provider ID and denomination match', () => {
+  const result = evaluateDtOneCatalogMatch(catalog(), provider({ name: 'Different 115 AFN' }));
+  assert.equal(result.verified, false);
+  assert.ok(result.reasons.includes('product_name_mismatch'));
+});
+
+test('rejects a catalog row without stored provider product name or classification metadata', () => {
+  const result = evaluateDtOneCatalogMatch(catalog({
+    product_name: null,
+    service_id: null,
+    subservice_id: null,
+    product_type: null,
+    customer_category: null,
+  }), provider());
+  assert.equal(result.verified, false);
+  assert.ok(result.reasons.includes('missing_catalog_product_name'));
+  assert.ok(result.reasons.includes('catalog_product_classification_mismatch'));
+});
+
+test('rejects provider product from another service or subservice', () => {
+  const utilities = evaluateDtOneCatalogMatch(catalog(), provider({
+    service: { id: 3, name: 'Utilities', subservice: { id: 36, name: 'Television' } },
+  }));
+  assert.equal(utilities.verified, false);
+  assert.ok(utilities.reasons.includes('not_mobile_service'));
 });
