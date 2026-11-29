@@ -2307,7 +2307,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
         return;
       }
       setState(() {
-        selectedAmount = value;
+        selectedAmount = value!;
         priceQuote = null;
         priceQuoteError = null;
       });
