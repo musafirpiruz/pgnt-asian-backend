@@ -3430,12 +3430,19 @@ app.post('/api/admin/country-operators/:operatorId/catalog-auto-verify', require
       `SELECT p.id AS product_catalog_id,p.product_id,p.country,p.operator,p.amount,p.currency,
               p.price_eur_cents,p.wholesale_price_eur_cents,p.active AS product_active,
               m.id AS mapping_id,m.active AS mapping_active,m.verified_at AS mapping_verified_at
-       FROM country_operator_products m
-       JOIN product_catalog p ON p.id=m.product_catalog_id
-       WHERE m.country_code=$1 AND m.operator_key=$2 AND p.id<>$3
-         AND p.id>$4 AND m.verified_at IS NULL AND p.active=FALSE AND m.active=FALSE
-       ORDER BY p.id LIMIT $5`,
-      [operator.country_code,operator.operator_key,approval.sample_product_catalog_id,afterProductCatalogId,limit]);
+       FROM product_catalog p
+       LEFT JOIN country_operator_products m
+         ON m.product_catalog_id=p.id AND m.country_code=$1 AND m.operator_key=$2
+       WHERE p.country=$1 AND LOWER(BTRIM(p.operator))=LOWER(BTRIM($5))
+         AND p.id<>$3 AND p.id>$4 AND p.active=FALSE
+         AND (m.id IS NULL OR (m.verified_at IS NULL AND m.active=FALSE))
+         AND NOT EXISTS (
+           SELECT 1 FROM country_operator_products other
+           WHERE other.product_catalog_id=p.id
+             AND (other.country_code<>$1 OR other.operator_key<>$2)
+         )
+       ORDER BY p.id LIMIT $6`,
+      [operator.country_code,operator.operator_key,approval.sample_product_catalog_id,afterProductCatalogId,operator.display_name,limit]);
     const items=[];
     for(const row of candidates.rows){
       if(row.product_active||row.mapping_active){
@@ -3491,26 +3498,51 @@ app.post('/api/admin/country-operators/:operatorId/catalog-auto-verify', require
       const row=candidates.rows.find(candidate=>String(candidate.product_catalog_id)===String(item.productCatalogId));
       const locked=await client.query(
         `SELECT p.id,p.product_id,p.country,p.operator,p.amount,p.currency,p.active AS product_active,
-                p.price_eur_cents,p.wholesale_price_eur_cents,m.active AS mapping_active,m.verified_at
-         FROM product_catalog p JOIN country_operator_products m ON m.product_catalog_id=p.id
-         WHERE p.id=$1 AND m.country_code=$2 AND m.operator_key=$3
-         FOR UPDATE OF p,m`,
+                p.price_eur_cents,p.wholesale_price_eur_cents
+         FROM product_catalog p WHERE p.id=$1 FOR UPDATE`,
+        [item.productCatalogId]);
+      const mappingLocked=await client.query(
+        'SELECT id,active,verified_at FROM country_operator_products WHERE country_code=$1 AND operator_key=$2 AND product_catalog_id=$3 FOR UPDATE',
+        [operator.country_code,operator.operator_key,item.productCatalogId]);
+      const otherMappings=await client.query(
+        'SELECT id FROM country_operator_products WHERE product_catalog_id=$1 AND NOT (country_code=$2 AND operator_key=$3) LIMIT 1',
         [item.productCatalogId,operator.country_code,operator.operator_key]);
       const current=locked.rows[0];
+      const mappingUnchanged=row.mapping_id
+        ? mappingLocked.rowCount===1&&String(mappingLocked.rows[0].id)===String(row.mapping_id)&&
+          !mappingLocked.rows[0].active&&!mappingLocked.rows[0].verified_at
+        : mappingLocked.rowCount===0;
       const unchanged=!!current&&String(current.product_id)===String(row.product_id)&&
         String(current.country).trim()===String(row.country).trim()&&String(current.operator)===String(row.operator)&&
         Number(current.amount)===Number(row.amount)&&String(current.currency).trim()===String(row.currency).trim()&&
-        !current.product_active&&!current.mapping_active&&!current.verified_at;
+        !current.product_active&&mappingUnchanged&&otherMappings.rowCount===0;
       if(!unchanged){
         await client.query('ROLLBACK');
-        return res.status(409).json({error:'A catalog row changed during provider verification; retry the page.'});
+        return res.status(409).json({error:'A catalog row or operator mapping changed during provider verification; retry the page.'});
+      }
+      let mappingId=row.mapping_id;
+      if(!mappingId){
+        const insertedMapping=await client.query(
+          'INSERT INTO country_operator_products(country_code,operator_key,product_catalog_id,active,verified_at) VALUES($1,$2,$3,FALSE,NULL) ON CONFLICT(country_code,operator_key,product_catalog_id) DO NOTHING RETURNING id',
+          [operator.country_code,operator.operator_key,item.productCatalogId]);
+        if(insertedMapping.rowCount===1) mappingId=insertedMapping.rows[0].id;
+        else {
+          const existingMapping=await client.query(
+            'SELECT id,active,verified_at FROM country_operator_products WHERE country_code=$1 AND operator_key=$2 AND product_catalog_id=$3 FOR UPDATE',
+            [operator.country_code,operator.operator_key,item.productCatalogId]);
+          if(existingMapping.rowCount!==1||existingMapping.rows[0].active||existingMapping.rows[0].verified_at){
+            await client.query('ROLLBACK');
+            return res.status(409).json({error:'A new catalog mapping could not be safely established; retry the page.'});
+          }
+          mappingId=existingMapping.rows[0].id;
+        }
       }
       const verified=item.verified===true;
       if(verified){
         await client.query(
           'UPDATE product_catalog SET price_eur_cents=$1,wholesale_price_eur_cents=$2,updated_at=NOW() WHERE id=$3 AND active=FALSE',
           [item.evidence.retailPriceEurCents,item.evidence.wholesalePriceEurCents,item.productCatalogId]);
-        await client.query('UPDATE country_operator_products SET verified_at=NOW(),updated_at=NOW() WHERE id=$1 AND active=FALSE',[row.mapping_id]);
+        await client.query('UPDATE country_operator_products SET verified_at=NOW(),updated_at=NOW() WHERE id=$1 AND active=FALSE',[mappingId]);
       }
       await client.query(
         `INSERT INTO catalog_verification_audit(operator_id,product_catalog_id,event_type,actor_type,actor_id,outcome,reason_codes,evidence)
