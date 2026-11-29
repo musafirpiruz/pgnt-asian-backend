@@ -5273,7 +5273,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
     const client = await pool.connect();
     try {
       const existingProducts = await client.query(
-        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, subservice_id, product_type, customer_category FROM product_catalog'
+        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, service_name, subservice_id, subservice_name, product_type, customer_category FROM product_catalog'
       );
       const existingById = new Map(existingProducts.rows.map(row => [String(row.product_id), row]));
       const existingDenominations = existingProducts.rows.filter(row => String(row.country).trim() === country);
@@ -5296,7 +5296,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           const metadataValues = [
             [existing.product_name, product.productName, normalizeName],
             [existing.service_id, product.serviceId, value => Number(value)],
+            [existing.service_name, product.serviceName, value => String(value || '').trim().toUpperCase()],
             [existing.subservice_id, product.subserviceId, value => Number(value)],
+            [existing.subservice_name, product.subserviceName, value => String(value || '').trim().toUpperCase()],
             [existing.product_type, product.productType, value => String(value || '').toUpperCase()],
             [existing.customer_category, product.customerCategory, value => String(value || '').toUpperCase()],
           ];
@@ -5434,7 +5436,12 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
            WHERE product_id=$11 AND country=$12 AND operator=$13 AND amount=$14
              AND currency=$15 AND active=FALSE
              AND (product_name IS NULL OR product_name=$1)
+             AND (service_id IS NULL OR service_id=$3)
+             AND (service_name IS NULL OR service_name=$4)
+             AND (subservice_id IS NULL OR subservice_id=$5)
+             AND (subservice_name IS NULL OR subservice_name=$6)
              AND (product_type IS NULL OR product_type=$7)
+             AND (customer_category IS NULL OR customer_category=$8)
            RETURNING id,country,operator,amount,currency,product_id,product_name,product_type,customer_category,active`,
           [product.productName,product.productDescription,product.serviceId,product.serviceName,
            product.subserviceId,product.subserviceName,product.productType,product.customerCategory,
