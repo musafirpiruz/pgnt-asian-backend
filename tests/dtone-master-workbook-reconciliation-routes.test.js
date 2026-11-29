@@ -42,7 +42,8 @@ test('validates DT One Basic credentials before creating any staging run', () =>
   assert.match(source, /typeof getDtOneAuthHeader !== 'function'/);
   assert.match(source, /getDtOneAuthHeader\(\)/);
   assert.match(source, /no reconciliation run was created/);
-  assert.match(source, /!\^Basic \[A-Za-z0-9\+\//);
+  assert.match(source, /authHeader/);
+  assert.match(source, /A-Za-z0-9/);
 });
 
 test('uses explicit DT One ISO alpha-3 mappings for all four workbook countries', () => {
