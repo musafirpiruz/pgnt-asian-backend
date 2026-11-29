@@ -127,3 +127,37 @@ Start from the latest live PR #255 head a4a6ed191f1d1275db00ab5b16294878f049f20f
 - 🟡 No telephony provider is selected or approved. Do not treat earlier assistant preference for SIPTraffic as user approval.
 - 🟢 No source code, application UI, production database, wallet ledger, provider account, payment, call, or deployment was changed/performed during this audit.
 - Current exact PR #255 branch head remains `267aa78265b43c2706542a3042385f14316d664b`; PR #255 remains open/draft/unmerged. Preserve it. Do not merge, deploy, run migrations, activate products, or create provider accounts without the relevant explicit approval.
+
+
+## 2026-11-30 — Master workbook and Admin Panel priority override
+This section supersedes earlier "Exact next step" instructions in this file that prioritize Call/Contacts or telephony work.
+
+- 🟢 Latest user instruction: postpone the International Calling feature until the FINAL project phase. Current work must focus on matching the app/backend/catalog/Admin Panel to the user's uploaded master workbook, verifying network product rates, then completing the Admin Panel.
+- 🟢 Exact user-provided source file reopened and audited: `PGNT_ASIAN_TOPUP_MASTER_CATALOG_ALL_COUNTRIES-1.xlsx`. Full audit and rules are in `docs/MASTER_CATALOG_ALIGNMENT_2026-11-30.md`.
+- 🟢 Workbook has 1,960 product rows, 1,960 unique IDs, zero duplicate IDs, zero missing wholesale EUR and zero missing retail EUR. The workbook has 1,929 fixed-value recharge, 14 ranged-value recharge, 14 fixed-value PIN purchase and 3 ranged-value payment rows.
+- 🟢 Workbook inventory by country: AF 542; BD 488 (485 Mobile, 3 eSIM); IN 147 (120 Mobile, 20 Utilities/TV, 7 eSIM); PK 783 (779 Mobile, 4 eSIM). These are source-file counts, not live provider verification.
+- 🟡 Exact operator names in workbook differ from app-facing requested roster: workbook includes Salaam AF, Teletalk BD, BSNL India and excludes MTN Afghanistan and Vi India; it also has postpaid variants, eSIM and TV entries. Do not silently map/rename/add missing operators. Compare against DT One's actual operator IDs and keep unresolved mappings for review.
+- 🟡 Workbook product rules: Mobile/Airtime candidates; Mobile/Data candidates; Mobile/Bundle only when DT One confirms DATA benefit; ranged recharge separate; ranged payment/postpaid separate review; exclude PIN/eSIM and Utilities/Television. Never restore the removed global 75–3000 amount cap.
+- 🟢 Added `docs/MASTER_CATALOG_ALIGNMENT_2026-11-30.md` to this branch. Commit: `33c093198f0be57c1f2acdd79444bfc0f20bded5`.
+- 🟢 Found a concrete Admin Panel runtime defect in `admin-panel.html`: JavaScript registered click handlers on `loadQueue` and `loadPricing`, but those DOM buttons were missing, so the script could throw before the dashboard finished initializing. Added the missing buttons and a regression test.
+- 🟢 Admin fix commit: `e032ef67efabffb4d6bb89c8df1f7fa687497366`; regression-test commit: `cb28ecfa7c46f377fc1a12df7dbac47a52edb789`.
+- 🟡 CI for the latest HTML/test commits has not yet been observed; the GitHub workflow-run lookup returned no PR-triggered runs for the docs-only/test+HTML commits. Do not claim the fix is CI-verified yet.
+- 🟡 Admin Panel still needs further completion. Current simple `/admin` includes authentication, support tickets, order review and Stripe/DT One checks, country pricing readout, product diagnostics, wallet preflight, referral link creation/report and network catalog verification UI. It does not yet provide full editable per-country and per-operator pricing controls in the simple dashboard, a refund workflow, or complete workbook-to-live-DT One reconciliation. Wallet financial writes remain deliberately disabled until ledger safeguards are completed.
+- 🔴 Live DT One verification of all workbook products and all supported networks has NOT been performed in this audit. Workbook wholesale/retail EUR fields are source values, not confirmation of current live DT One prices.
+- 🟢 No production DB writes, migrations, price updates, product activation, payments, refunds, Stripe changes, DT One transactions or deployment were performed.
+- 🟢 International Calling is deferred to the final project phase.
+
+### Current branch and PR checkpoint
+- PR #255 remains OPEN, DRAFT, UNMERGED; no merge or deployment.
+- Current PR head: `cb28ecfa7c46f377fc1a12df7dbac47a52edb789`.
+- Branch: `feature/local-currency-minimum-amount`.
+- Base: `feature/referral-links-no-manual-codes`.
+- New workbook audit document: `docs/MASTER_CATALOG_ALIGNMENT_2026-11-30.md`.
+- Admin panel fix: `admin-panel.html` plus regression test `tests/admin-panel.test.js`.
+
+### Next steps (one task at a time)
+1. Run and verify the backend test suite against the current head; fix any failure before proceeding.
+2. Use the authenticated, read-only DT One Admin discovery to compare workbook product IDs and all four countries' actual provider operator/product details. No import confirmation or activation yet. If the current hosted environment cannot perform authenticated discovery through available tooling, record that limitation without asking for or exposing secrets.
+3. Build a deterministic workbook-vs-provider discrepancy report (missing IDs, changed operator/product identity, service/subservice/type, destination currency/amount/range, wholesale EUR and retail EUR). Keep all uncertain records in manual review.
+4. Complete the simple Admin Panel one section at a time: first editable country/operator pricing with validation and audit; then safe refund review workflow; then catalog/workbook reconciliation controls. Keep Support Admin limited to support permissions. Keep wallet financial actions disabled until the ledger safety design is implemented and tested.
+5. Only after code/tests and user review, separately plan production migrations and deployment. Never activate products or change live prices without explicit approval.
