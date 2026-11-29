@@ -38,6 +38,13 @@ test('rejects unsafe DT One API URL components and sends requests only to the va
   assert.match(source, /redirect: 'error'/);
 });
 
+test('validates DT One Basic credentials before creating any staging run', () => {
+  assert.match(source, /typeof getDtOneAuthHeader !== 'function'/);
+  assert.match(source, /getDtOneAuthHeader\(\)/);
+  assert.match(source, /no reconciliation run was created/);
+  assert.match(source, /!\^Basic \[A-Za-z0-9\+\//);
+});
+
 test('uses explicit DT One ISO alpha-3 mappings for all four workbook countries', () => {
   assert.match(source, /AFG: 'AF'/);
   assert.match(source, /PAK: 'PK'/);
