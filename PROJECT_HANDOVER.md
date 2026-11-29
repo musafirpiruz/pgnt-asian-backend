@@ -1,6 +1,6 @@
 # PGNT ASIAN TOPUP — Project Handover Checkpoint
 
-Last verified: 2026-11-29 (UTC, afternoon update)
+Last verified: 2026-11-29 (UTC, after APK artifact verification)
 
 ## Current working point
 - Repository: `musafirpiruz/pgnt-asian-backend`
@@ -10,11 +10,15 @@ Last verified: 2026-11-29 (UTC, afternoon update)
 - Base branch: `feature/referral-links-no-manual-codes`
 - Latest app/backend code commit: `f887b73371c53a8032270790369661f57a427692`.
 - Latest workflow-only fix commit: `a37457f615a6267a86e7e68af7e278b44d6286de` (switch Android build JDK from 17 to 21 after confirmed Android Lint runtime crash).
-- PR state at checkpoint: OPEN, DRAFT, UNMERGED; mergeable true at last check.
-- Changed files at checkpoint: 22.
+- Latest PR head after checkpoint update: `168ab93981dbd8a710fcc5e990f5efda7a8733a4` (includes handover update); latest functional code/workflow fix: `a37457f615a6267a86e7e68af7e278b44d6286de`.
+- PR state at checkpoint: OPEN, DRAFT, UNMERGED. No merge/deploy/production action.
+- Changed files at prior code checkpoint: 22; workflow and handover files have since been updated.
 - Latest CI for code commit `f887b733...`: Backend Syntax Check SUCCESS; Backend Tests SUCCESS (398 passed / 0 failed); Dart Analyze SUCCESS.
 - APK workflow run `46216347496` for `f887b733...` FAILED at `:firebase_core:lintVitalAnalyzeRelease`; Android Lint crashed with `NoSuchMethodError: java.util.List.removeLast()` under JDK 17. Dart analysis had passed; APK verification/upload were skipped.
-- Targeted workflow fix committed as `a37457f...`: use Temurin JDK 21 for Android release lint compatibility. New APK workflow run `46267347159` for `a37457f...` is IN PROGRESS. Do not claim APK success until Build release APK, Verify APK, and Upload APK all succeed and the artifact is confirmed.
+- Targeted workflow fix committed as `a37457f...`: use Temurin JDK 21 for Android release lint compatibility.
+- 🟢 New APK workflow run `46267347159` for `a37457f...` COMPLETED SUCCESS. All steps passed, including `Build release APK`, `Verify APK`, and `Upload APK`.
+- 🟢 Artifact `pgnt-asian-topup-apk` exists (artifact ID `15312053972`, 25,206,427 bytes, SHA-256 `c497a2c76f0e9099e803ab214da394ba6f86ee6df2195dd48e6da6e521c64096`); retained until `2026-12-13T13:29:59Z`.
+- 🟢 Flutter amount-input parity/build subtask is complete and verified at workflow level. This is a CI artifact, not a Play Store release or production deployment.
 - Do not merge, deploy, run production database migrations, activate products/operators/countries, or perform live payments/top-ups/refunds without explicit approval.
 
 ## User's non-negotiable workflow
@@ -55,11 +59,11 @@ Last verified: 2026-11-29 (UTC, afternoon update)
 - 🟢 Updated `.github/workflows/build-apk.yml` so APK validation runs on PRs targeting `feature/referral-links-no-manual-codes` as well as `main`.
 - 🟢 Investigated failed APK workflow `46216347496`: exact failure was Android Lint in `firebase_core` throwing `NoSuchMethodError: java.util.List.removeLast()` under Java 17 (toolchain/runtime incompatibility, not a Dart analyzer failure).
 - 🟢 Committed targeted build-toolchain fix `a37457f...` to use Temurin Java 21.
-- 🟡 Retest workflow `46267347159` is running; APK output and artifact are not yet verified.
+- 🟢 Retest workflow `46267347159` succeeded; APK file verification and artifact upload succeeded, and artifact presence was independently confirmed.
 - 🟢 Latest Backend Syntax Check passed at `f887b733...`.
 - 🟢 Latest Backend Tests passed: 398 passed / 0 failed at `f887b733...`.
 - 🟢 Dart Analyze passed at `f887b733...`.
-- 🟡 Android release APK build for `f887b733...` is still running; verify the release build, APK file, and artifact upload before marking this Flutter parity task complete.
+- 🟢 Android release APK built and uploaded successfully under workflow run `46267347159`; artifact verified. Flutter build task complete (CI only; not Play Store release).
 - 🟢 PR remains open, draft, unmerged. No deployment or production migration has been performed.
 
 ## Important incomplete items / risks
@@ -72,11 +76,11 @@ Last verified: 2026-11-29 (UTC, afternoon update)
 - 🟡 No live DT One preview, production migration, product/operator/country activation, production deployment, real payment/top-up/refund, or app release has been completed.
 
 ## Exact next step
-1. Finish workflow run `46267347159` for commit `a37457f...`; verify `Build release APK`, `Verify APK`, and `Upload APK`, then confirm artifact `pgnt-asian-topup-apk` exists. If it fails, inspect the exact log and fix only that failure before moving on.
-2. Once APK build and artifact are verified, mark the Flutter amount-input parity subtask complete.
-3. Continue the read-only DT One operator preview for AFG, PAK, IND, and BGD if the authenticated Admin Panel session is available. If it is not available, ask the user to run the read-only preview in Admin Panel and share only the non-secret JSON result; never ask for an API key.
-4. After the operator preview task is complete, scope the ranged-product work as a separate end-to-end feature across backend pricing/checkout/DT One fulfillment, Admin Panel, Flutter UI, translations, and regression tests. Keep ranged products inactive until the full path is verified and explicitly approved.
+1. APK workflow and artifact verification are complete; do not repeat or rebuild unless a later code change requires it.
+2. Next task: perform read-only DT One operator preview for AFG, PAK, IND, and BGD using an authenticated Admin Panel session if available. No authenticated Admin Panel session is available through the current GitHub tools. Ask the user to run the existing read-only preview in Admin Panel and share only the non-secret JSON result; never ask for an API key. Do not call the operator sync import/confirm action at this stage.
+3. Inspect returned service/subservice identifiers and DATA benefit shapes. Compare provider coverage against approved Excel data; do not infer bundles all include DATA.
+4. After the read-only provider preview is analyzed, scope ranged products as a separate end-to-end feature across backend quote/pricing/checkout, Stripe EUR minimum, DT One fulfillment/reconciliation, Admin Panel, Flutter UI, translations, and regression tests. Keep ranged products inactive until full path is verified and separately approved.
 5. Keep PR #255 open and draft. Ask before merge, production migration, deployment, or product/operator/country activation.
 
 ## New-chat instruction
-Start from this checkpoint and the latest live PR #255 head—not from older summaries. First inspect the current PR/head/CI and the APK run status. Finish the pending APK verification above before starting another task. Do not repeat completed work or reset/rebuild the project.
+Start from this checkpoint and latest live PR #255 head. APK CI and artifact verification are complete; do not repeat them. Continue with the read-only DT One operator preview for AFG, PAK, IND, and BGD. If no authenticated Admin Panel session is available, request the user's non-secret preview JSON output. Do not perform sync/import, activation, merge, migration, or deployment without explicit approval.
