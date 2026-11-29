@@ -4169,7 +4169,7 @@ async function adminRequest(url,options={}){
  const raw=await response.text();
  let data;
  try{data=raw?JSON.parse(raw):{};}catch(_){
-  const preview=raw.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,220);
+  const preview=raw.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,220);
   throw new Error('Backend returned non-JSON response (HTTP '+response.status+'). '+(preview||'Empty response'));
  }
  if(!response.ok) throw new Error('HTTP '+response.status+': '+JSON.stringify(data));
@@ -4889,7 +4889,7 @@ app.post('/api/admin/catalog/:productId/refresh-prices', express.json(), require
       AF: Object.freeze({ 'ATOMA AFGHANISTAN': 'ATOMA' }),
     });
     const canonicalOperator = (country, operator) => {
-      const label = String(operator || '').trim().replace(/\\s+/g, ' ').toUpperCase();
+      const label = String(operator || '').trim().replace(/\s+/g, ' ').toUpperCase();
       return operatorAliases[country]?.[label] || label;
     };
     const sameIdentity = String(current.country).toUpperCase() === providerCountry &&
@@ -5258,7 +5258,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       const metadataUpdates = [];
       const alreadyPresent = [];
       const conflicts = [];
-      const normalizeName = value => String(value || '').normalize('NFKC').trim().replace(/\\s+/g, ' ').toUpperCase();
+      const normalizeName = value => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase();
       for (const product of candidates) {
         const existing = existingById.get(product.productId);
         if (existing) {
