@@ -10,6 +10,12 @@ const source = fs.readFileSync(
   'utf8'
 );
 
+test('pins ExcelJS to the patched uuid release without forcing a downgrade of ExcelJS', () => {
+  const packageJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.equal(packageJson.dependencies.exceljs, '^4.4.0');
+  assert.equal(packageJson.overrides.exceljs.uuid, '11.1.1');
+});
+
 test('all reconciliation endpoints require the existing admin authentication middleware', () => {
   assert.match(source, /requireAdmin/);
   assert.match(source, /\/api\/admin\/dtone\/master-reconciliation\/runs/);
