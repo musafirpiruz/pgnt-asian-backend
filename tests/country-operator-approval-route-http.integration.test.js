@@ -30,11 +30,29 @@ async function freePort() {
 function providerProduct(id, operatorId, operatorName, amount) {
   return {
     id: Number(id),
+    name: String(amount) + ' AFN',
     type: 'FIXED_VALUE_RECHARGE',
+    service: { id: 1, name: 'Mobile', subservice: { id: 11, name: 'Airtime' } },
+    tags: ['AIRTIME'],
+    benefits: [{ type: 'CREDITS', unit: 'AFN' }],
     operator: { id: operatorId, name: operatorName, country: { iso_code: 'AFG' } },
     destination: { unit: 'AFN', amount },
     prices: { retail: { amount: 3.5, unit: 'EUR' }, wholesale: { amount: 3.0, unit: 'EUR' } },
   };
+}
+
+async function insertCatalogRow(db, operatorName, amount, productId) {
+  return db.query(
+    `INSERT INTO product_catalog
+      (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,
+       product_name,product_description,service_id,service_name,subservice_id,subservice_name,
+       product_type,customer_category,product_tags,benefit_types,active,updated_at)
+     VALUES ('AF',$1,$2,'AFN',$3,350,300,$2::text || ' AFN',$2::text || ' AFN',
+       1,'Mobile',11,'Airtime','FIXED_VALUE_RECHARGE','AIRTIME',
+       '["AIRTIME"]'::jsonb,'["CREDITS"]'::jsonb,FALSE,NOW())
+     RETURNING id`,
+    [operatorName, amount, productId],
+  );
 }
 
 test('country operator approval HTTP routes persist samples safely and roll back failures', {
@@ -70,10 +88,7 @@ test('country operator approval HTTP routes persist samples safely and roll back
       ['AF', 'dtone', canonicalProviderId || null, key, name],
     );
     const operatorId = operator.rows[0].id;
-    const product = await db.query(
-      'INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ($1,$2,$3,$4,$5,350,300,FALSE,NOW()) RETURNING id',
-      ['AF', name, amount, 'AFN', productId],
-    );
+    const product = await insertCatalogRow(db, name, amount, productId);
     const productCatalogId = product.rows[0].id;
     await db.query(
       'INSERT INTO country_operator_products (country_code,operator_key,product_catalog_id,active,verified_at) VALUES ($1,$2,$3,FALSE,NULL)',
@@ -227,10 +242,7 @@ test('country operator approval HTTP routes persist samples safely and roll back
 
     // One manually approved sample should unlock exact-identity automatic verification
     // for another denomination on the same operator, without another owner approval.
-    const autoProduct = await db.query(
-      "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,111,'AFN',2147483006,350,300,FALSE,NOW()) RETURNING id",
-      [good.operatorName],
-    );
+    const autoProduct = await insertCatalogRow(db, good.operatorName, 111, 2147483006);
     const autoCandidate = {
       operatorId: good.operatorId,
       productCatalogId: autoProduct.rows[0].id,
@@ -249,10 +261,7 @@ test('country operator approval HTTP routes persist samples safely and roll back
     // A product imported after the country/operator bootstrap has no mapping yet.
     // Automatic verification must discover it by the exact local operator label,
     // create the inactive mapping, and verify it against the approved provider ID.
-    const autoUnmappedProduct = await db.query(
-      "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,116,'AFN',2147483011,350,300,FALSE,NOW()) RETURNING id",
-      [good.operatorName],
-    );
+    const autoUnmappedProduct = await insertCatalogRow(db, good.operatorName, 116, 2147483011);
     const autoUnmapped = {
       operatorId: good.operatorId,
       productCatalogId: autoUnmappedProduct.rows[0].id,
@@ -264,10 +273,7 @@ test('country operator approval HTTP routes persist samples safely and roll back
     providerProducts.set(String(autoUnmapped.productId),
       providerProduct(autoUnmapped.productId, 'provider-operator-good', good.operatorName, autoUnmapped.amount));
 
-    const autoMismatchProduct = await db.query(
-      "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,112,'AFN',2147483007,350,300,FALSE,NOW()) RETURNING id",
-      [good.operatorName],
-    );
+    const autoMismatchProduct = await insertCatalogRow(db, good.operatorName, 112, 2147483007);
     const autoMismatch = {
       operatorId: good.operatorId,
       productCatalogId: autoMismatchProduct.rows[0].id,
@@ -284,10 +290,7 @@ test('country operator approval HTTP routes persist samples safely and roll back
     providerProducts.set(String(autoMismatch.productId),
       providerProduct(autoMismatch.productId, 'different-provider-operator-id', good.operatorName, autoMismatch.amount));
 
-    const autoNotFoundProduct = await db.query(
-      "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,113,'AFN',2147483008,350,300,FALSE,NOW()) RETURNING id",
-      [good.operatorName],
-    );
+    const autoNotFoundProduct = await insertCatalogRow(db, good.operatorName, 113, 2147483008);
     const autoNotFound = {operatorId:good.operatorId,productCatalogId:autoNotFoundProduct.rows[0].id,
       productId:2147483008,operatorName:good.operatorName,amount:113};
     fixtures.push(autoNotFound);
@@ -295,10 +298,7 @@ test('country operator approval HTTP routes persist samples safely and roll back
       [autoNotFound.productCatalogId,good.operatorId]);
     providerFailures.set(String(autoNotFound.productId),404);
 
-    const autoUnavailableProduct = await db.query(
-      "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,114,'AFN',2147483009,350,300,FALSE,NOW()) RETURNING id",
-      [good.operatorName],
-    );
+    const autoUnavailableProduct = await insertCatalogRow(db, good.operatorName, 114, 2147483009);
     const autoUnavailable = {operatorId:good.operatorId,productCatalogId:autoUnavailableProduct.rows[0].id,
       productId:2147483009,operatorName:good.operatorName,amount:114};
     fixtures.push(autoUnavailable);
@@ -306,10 +306,7 @@ test('country operator approval HTTP routes persist samples safely and roll back
       [autoUnavailable.productCatalogId,good.operatorId]);
     providerFailures.set(String(autoUnavailable.productId),503);
 
-    const autoTimeoutProduct = await db.query(
-      "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,115,'AFN',2147483010,350,300,FALSE,NOW()) RETURNING id",
-      [good.operatorName],
-    );
+    const autoTimeoutProduct = await insertCatalogRow(db, good.operatorName, 115, 2147483010);
     const autoTimeout = {operatorId:good.operatorId,productCatalogId:autoTimeoutProduct.rows[0].id,
       productId:2147483010,operatorName:good.operatorName,amount:115};
     fixtures.push(autoTimeout);
@@ -438,10 +435,7 @@ test('country operator approval HTTP routes persist samples safely and roll back
     assert.equal(rollbackState.rows[0].retail_price, 350);
     // Operator-scoped batch preview is bounded, mapped-only, audited, and never activates.
     const previewGood = await fixture('preview-good', 2147483004, 104, null);
-    const previewBadProduct = await db.query(
-      "INSERT INTO product_catalog (country,operator,amount,currency,product_id,price_eur_cents,wholesale_price_eur_cents,active,updated_at) VALUES ('AF',$1,$2,'AFN',$3,350,300,FALSE,NOW()) RETURNING id",
-      [previewGood.operatorName, 105, 2147483005],
-    );
+    const previewBadProduct = await insertCatalogRow(db, previewGood.operatorName, 105, 2147483005);
     const previewBad = {
       operatorId: previewGood.operatorId,
       productCatalogId: previewBadProduct.rows[0].id,
