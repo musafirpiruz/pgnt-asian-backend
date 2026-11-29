@@ -14,23 +14,50 @@ ALTER TABLE product_catalog
   ADD COLUMN IF NOT EXISTS product_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS benefit_types JSONB NOT NULL DEFAULT '[]'::jsonb;
 
-ALTER TABLE product_catalog
-  ADD CONSTRAINT product_catalog_mobile_product_type_check
-  CHECK (product_type IS NULL OR product_type IN (
-    'FIXED_VALUE_RECHARGE','RANGED_VALUE_RECHARGE'
-  )) NOT VALID;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'product_catalog'::regclass
+      AND conname = 'product_catalog_mobile_product_type_check'
+  ) THEN
+    ALTER TABLE product_catalog
+      ADD CONSTRAINT product_catalog_mobile_product_type_check
+      CHECK (product_type IS NULL OR product_type IN (
+        'FIXED_VALUE_RECHARGE','RANGED_VALUE_RECHARGE'
+      )) NOT VALID;
+  END IF;
 
-ALTER TABLE product_catalog
-  ADD CONSTRAINT product_catalog_customer_category_check
-  CHECK (customer_category IS NULL OR customer_category IN ('AIRTIME','INTERNET')) NOT VALID;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'product_catalog'::regclass
+      AND conname = 'product_catalog_customer_category_check'
+  ) THEN
+    ALTER TABLE product_catalog
+      ADD CONSTRAINT product_catalog_customer_category_check
+      CHECK (customer_category IS NULL OR customer_category IN ('AIRTIME','INTERNET')) NOT VALID;
+  END IF;
 
-ALTER TABLE product_catalog
-  ADD CONSTRAINT product_catalog_product_tags_array_check
-  CHECK (jsonb_typeof(product_tags) = 'array') NOT VALID;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'product_catalog'::regclass
+      AND conname = 'product_catalog_product_tags_array_check'
+  ) THEN
+    ALTER TABLE product_catalog
+      ADD CONSTRAINT product_catalog_product_tags_array_check
+      CHECK (jsonb_typeof(product_tags) = 'array') NOT VALID;
+  END IF;
 
-ALTER TABLE product_catalog
-  ADD CONSTRAINT product_catalog_benefit_types_array_check
-  CHECK (jsonb_typeof(benefit_types) = 'array') NOT VALID;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'product_catalog'::regclass
+      AND conname = 'product_catalog_benefit_types_array_check'
+  ) THEN
+    ALTER TABLE product_catalog
+      ADD CONSTRAINT product_catalog_benefit_types_array_check
+      CHECK (jsonb_typeof(benefit_types) = 'array') NOT VALID;
+  END IF;
+END $$;
 
 ALTER TABLE product_catalog
   VALIDATE CONSTRAINT product_catalog_mobile_product_type_check;
