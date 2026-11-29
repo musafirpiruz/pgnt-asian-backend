@@ -62,6 +62,6 @@ test('registers reconciliation staging as migration 037 after the current 029 sc
   const reconciliation = runner.indexOf('037_dtone_master_reconciliation_staging');
   assert.ok(mobileMetadata >= 0, 'current 029 migration must remain registered');
   assert.ok(reconciliation > mobileMetadata, '037 must run after current 029');
-  assert.match(runner, /037_dtone_master_reconciliation_staging\\.sql/);
+  assert.match(runner, /037_dtone_master_reconciliation_staging\.sql/);
   assert.doesNotMatch(runner, /032_.*pricing|033_.*pricing|034_.*pricing|035_.*pricing|036_.*pricing/);
 });
