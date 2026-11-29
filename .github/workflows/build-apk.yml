@@ -31,7 +31,7 @@ on:
       - feat/admin-assigned-referral-links-dynamic-countries
       - feat/flutter-support-ticket-history
       - i18n/localize-support-faqs
-      - ui/five-step-flow-current-main-v2
+      - ui/five-step-flow-current-v2
       - fix/flutter-disable-unverified-referral-ui
       - feature/firebase-id-token-verification-core
       - feat/first-launch-language-welcome
@@ -61,7 +61,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
