@@ -20,7 +20,7 @@ const MIN_FIXED_RECHARGE_AMOUNT = 75;
 const MAX_FIXED_RECHARGE_AMOUNT = 3000;
 
 function normalizeOperator(country, value) {
-  const label = String(value || '').trim().replace(/\s+/g, ' ');
+  const label = String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
   return OPERATOR_ALIASES[country]?.[label] || label;
 }
 
@@ -128,7 +128,7 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
 
 function normalizeCatalogOperatorName(country, value) {
   const code = String(country || '').trim().toUpperCase();
-  const label = String(value || '').trim().replace(/\\s+/g, ' ');
+  const label = String(value || '').trim().replace(/\s+/g, ' ');
   const normalized = normalizeOperator(code, label);
   // Explicit provider alias confirmed by the existing ATOMA product fixture.
   // Do not strip arbitrary country suffixes: that could merge distinct operators.
