@@ -5064,15 +5064,25 @@ app.post('/api/admin/catalog/:productId/import', requireAdmin, async (req, res) 
         productId, providerStatus: response.status,
       });
     }
+    const classification = classifyDtOneMobileProduct(providerProduct);
+    if (!classification.eligible) {
+      return res.status(422).json({
+        imported: false,
+        error: 'Only Mobile/Airtime and Mobile/Data products plus bundles with a DATA benefit can be imported.',
+        reasons: classification.reasons,
+        productId,
+      });
+    }
     const iso = String(providerProduct.operator?.country?.iso_code || '').toUpperCase();
     const countryMap = { AFG: 'AF', PAK: 'PK', IND: 'IN', BGD: 'BD' };
     const country = countryMap[iso];
     const operator = String(providerProduct.operator?.name || '').trim();
     const currency = String(providerProduct.destination?.unit || providerProduct.benefits?.[0]?.amount?.unit || '').toUpperCase();
-    const amountValue = Number(providerProduct.destination?.amount ?? providerProduct.benefits?.[0]?.amount?.base);
+    const rawAmount = providerProduct.destination?.amount ?? providerProduct.benefits?.[0]?.amount?.base;
+    const amountValue = rawAmount && typeof rawAmount === 'object' ? NaN : Number(rawAmount);
     const retailEur = Number(providerProduct.prices?.retail?.amount);
     const wholesaleEur = Number(providerProduct.prices?.wholesale?.amount);
-    if (!country || !operator || !Number.isFinite(amountValue) || amountValue <= 0 ||
+    if (!country || !operator || !Number.isSafeInteger(amountValue) || amountValue <= 0 ||
         !/^[A-Z]{3}$/.test(currency) || !Number.isFinite(retailEur) || retailEur <= 0 ||
         !Number.isFinite(wholesaleEur) || wholesaleEur <= 0) {
       return res.status(422).json({ imported: false, error: 'Provider product is missing a supported country, denomination, currency, retail price, or wholesale price.', productId });
@@ -5107,11 +5117,19 @@ app.post('/api/admin/catalog/:productId/import', requireAdmin, async (req, res) 
       const inserted = await client.query(
         `INSERT INTO product_catalog
           (country, operator, amount, currency, product_id, price_eur_cents,
-           wholesale_price_eur_cents, bonus_amount, active, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 0, FALSE, NOW())
+           wholesale_price_eur_cents, product_name, product_description,
+           service_id, service_name, subservice_id, subservice_name,
+           product_type, customer_category, product_tags, benefit_types,
+           bonus_amount, active, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, 0, FALSE, NOW())
          RETURNING id, country, operator, amount, currency, product_id,
+                   product_name, product_type, customer_category,
                    price_eur_cents, wholesale_price_eur_cents, active`,
-        [country, operator, amountValue, currency, productId, retailCents, wholesaleCents]
+        [country, operator, amountValue, currency, productId, retailCents, wholesaleCents,
+         classification.productName, classification.description, classification.serviceId,
+         classification.serviceName, classification.subserviceId, classification.subserviceName,
+         classification.productType, classification.customerCategory,
+         JSON.stringify(classification.tags), JSON.stringify(classification.benefitTypes)]
       );
       const operatorMapping = await ensureCatalogOperatorMapping(client, country, operator, inserted.rows[0].id);
       await client.query('COMMIT');
