@@ -3687,7 +3687,9 @@ app.post('/api/admin/country-operators/:operatorId/catalog-batch-preview', requi
       `SELECT o.id AS operator_id,o.country_code,o.operator_key,o.display_name AS operator_name,
               o.provider,o.provider_operator_id,o.active AS operator_active,
               p.id AS product_catalog_id,p.product_id,p.country,p.operator,p.amount,p.currency,
-              p.active AS product_active,m.active AS mapping_active
+              p.active AS product_active,p.product_name,p.product_description,p.service_id,p.service_name,
+              p.subservice_id,p.subservice_name,p.product_type,p.customer_category,p.product_tags,p.benefit_types,
+              m.active AS mapping_active
        FROM country_operators o
        JOIN country_operator_products m ON m.country_code=o.country_code AND m.operator_key=o.operator_key
        JOIN product_catalog p ON p.id=m.product_catalog_id
@@ -3732,7 +3734,9 @@ app.post('/api/admin/country-operators/:operatorId/catalog-batch-preview', requi
     const locked=await client.query(
       `SELECT o.id AS operator_id,o.provider_operator_id,o.active AS operator_active,
               p.id AS product_catalog_id,p.product_id,p.country,p.operator,p.amount,p.currency,
-              p.active AS product_active,m.active AS mapping_active
+              p.active AS product_active,p.product_name,p.product_description,p.service_id,p.service_name,
+              p.subservice_id,p.subservice_name,p.product_type,p.customer_category,p.product_tags,p.benefit_types,
+              m.active AS mapping_active
        FROM country_operators o
        JOIN country_operator_products m ON m.country_code=o.country_code AND m.operator_key=o.operator_key
        JOIN product_catalog p ON p.id=m.product_catalog_id
@@ -3749,6 +3753,11 @@ app.post('/api/admin/country-operators/:operatorId/catalog-batch-preview', requi
         String(row.operator)!==String(original.operator)||
         Number(row.amount)!==Number(original.amount)||
         String(row.currency).trim()!==String(original.currency).trim()||
+        String(row.product_name||'')!==String(original.product_name||'')||
+        Number(row.service_id||0)!==Number(original.service_id||0)||
+        Number(row.subservice_id||0)!==Number(original.subservice_id||0)||
+        String(row.product_type||'')!==String(original.product_type||'')||
+        String(row.customer_category||'')!==String(original.customer_category||'')||
         String(row.provider_operator_id||'')!==String(original.provider_operator_id||'');
     });
     if(changed){
