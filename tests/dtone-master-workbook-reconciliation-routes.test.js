@@ -27,6 +27,16 @@ test('refuses the implicit pre-production fallback and records the explicit DT O
   assert.match(source, /api_origin/);
 });
 
+test('rejects unsafe DT One API URL components and sends requests only to the validated HTTPS origin', () => {
+  assert.match(source, /approvedPort/);
+  assert.match(source, /approvedPath/);
+  assert.match(source, /!parsedApiUrl\.username/);
+  assert.match(source, /!parsedApiUrl\.password/);
+  assert.match(source, /!parsedApiUrl\.search/);
+  assert.match(source, /!parsedApiUrl\.hash/);
+  assert.match(source, /apiOrigin \+ '\/v1\/products\//);
+});
+
 test('uses explicit DT One ISO alpha-3 mappings for all four workbook countries', () => {
   assert.match(source, /AFG: 'AF'/);
   assert.match(source, /PAK: 'PK'/);
