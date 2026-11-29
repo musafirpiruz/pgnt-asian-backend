@@ -18,6 +18,7 @@ const { executeReservedRefund } = require('./refund-flow');
 const { parseRangedProductCapability, isValidRangedDestinationAmount } = require('./dtone-ranged');
 const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('./catalog-auto-verification');
 const { isValidDestinationAmount } = require('./destination-amount-policy');
+const { classifyDtOneMobileProduct } = require('./dtone-mobile-product');
 
 const app = express();
 
@@ -5129,6 +5130,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
     for (let page = 1; page <= maxPages; page += 1) {
       const url = new URL(`${DTONE_API_BASE_URL}/v1/products`);
       url.searchParams.set('country_iso_code', countryIsoCode);
+      url.searchParams.set('service_id', '1');
       url.searchParams.set('per_page', String(pageSize));
       url.searchParams.set('page', String(page));
       const response = await fetch(url, {
@@ -5195,26 +5197,47 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
 
     const candidates = [];
     const rejected = [];
+    const excludedReasonCounts = {};
     for (const item of detailedProducts) {
+      const classification = classifyDtOneMobileProduct(item);
+      if (!classification.eligible) {
+        const reason = classification.reasons.join(',');
+        rejected.push({ productId: String(item?.id ?? ''), reason });
+        for (const code of classification.reasons) excludedReasonCounts[code] = (excludedReasonCounts[code] || 0) + 1;
+        continue;
+      }
       const operator = String(item?.operator?.name || '').trim();
-      const currency = String(item?.destination?.unit || item?.benefits?.[0]?.amount?.unit || '').trim().toUpperCase();
-      const amount = Number(item?.destination?.amount ?? item?.benefits?.[0]?.amount?.base);
+      const currency = String(item?.destination?.unit || item?.benefits?.[0]?.unit || item?.benefits?.[0]?.amount?.unit || '').trim().toUpperCase();
+      const amountValue = item?.destination?.amount ?? item?.benefits?.[0]?.amount?.base;
+      const amount = amountValue && typeof amountValue === 'object' ? NaN : Number(amountValue);
       const retailEur = Number(item?.prices?.retail?.amount);
       const wholesaleEur = Number(item?.prices?.wholesale?.amount);
-      if (!operator || currency !== countryCurrency(country) || !Number.isFinite(amount) || amount <= 0 ||
+      if (!operator || currency !== countryCurrency(country) || !Number.isSafeInteger(amount) || amount <= 0 ||
           !Number.isFinite(retailEur) || retailEur <= 0 ||
           !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
-        rejected.push({ productId: String(item.id), reason: 'Missing or invalid operator, denomination, country currency, retail EUR price, or wholesale EUR price.' });
+        rejected.push({ productId: String(item.id), reason: 'Missing or invalid operator, fixed denomination, country currency, retail EUR price, or wholesale EUR price.' });
+        excludedReasonCounts.invalid_catalog_fields = (excludedReasonCounts.invalid_catalog_fields || 0) + 1;
         continue;
       }
       const retailCents = Math.round(retailEur * 100);
       const wholesaleCents = Math.round(wholesaleEur * 100);
       if (!Number.isSafeInteger(retailCents) || retailCents <= 0 || !Number.isSafeInteger(wholesaleCents) || wholesaleCents <= 0) {
         rejected.push({ productId: String(item.id), reason: 'EUR price cannot be safely represented in cents.' });
+        excludedReasonCounts.invalid_eur_price = (excludedReasonCounts.invalid_eur_price || 0) + 1;
         continue;
       }
       candidates.push({
         productId: String(item.id), operator, amount, currency,
+        productName: classification.productName,
+        productDescription: classification.description,
+        serviceId: classification.serviceId,
+        serviceName: classification.serviceName,
+        subserviceId: classification.subserviceId,
+        subserviceName: classification.subserviceName,
+        productType: classification.productType,
+        customerCategory: classification.customerCategory,
+        tags: classification.tags,
+        benefitTypes: classification.benefitTypes,
         retailPriceEur: retailEur, wholesalePriceEur: wholesaleEur,
         retailCents, wholesaleCents,
       });
@@ -5222,24 +5245,46 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
 
     const client = await pool.connect();
     try {
-      const existingIds = await client.query(
-        'SELECT product_id FROM product_catalog'
+      const existingProducts = await client.query(
+        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, subservice_id, product_type, customer_category FROM product_catalog'
       );
-      const existingIdSet = new Set(existingIds.rows.map(row => String(row.product_id)));
-      const existingDenominations = await client.query(
-        'SELECT product_id, operator, amount, currency, active FROM product_catalog WHERE country = $1',
-        [country]
-      );
-      const byDenomination = new Map(existingDenominations.rows.map(row =>
+      const existingById = new Map(existingProducts.rows.map(row => [String(row.product_id), row]));
+      const existingDenominations = existingProducts.rows.filter(row => String(row.country).trim() === country);
+      const byDenomination = new Map(existingDenominations.map(row =>
         [`${String(row.operator).trim().toLowerCase()}|${Number(row.amount)}|${String(row.currency).toUpperCase()}`, row]
       ));
 
       const toInsert = [];
+      const metadataUpdates = [];
       const alreadyPresent = [];
       const conflicts = [];
+      const normalizeName = value => String(value || '').normalize('NFKC').trim().replace(/\\s+/g, ' ').toUpperCase();
       for (const product of candidates) {
-        if (existingIdSet.has(product.productId)) {
-          alreadyPresent.push(product.productId);
+        const existing = existingById.get(product.productId);
+        if (existing) {
+          const identityMatches = String(existing.country).trim() === country &&
+            String(existing.operator).trim().toLowerCase() === product.operator.trim().toLowerCase() &&
+            Number(existing.amount) === product.amount &&
+            String(existing.currency).trim().toUpperCase() === product.currency;
+          const metadataValues = [
+            [existing.product_name, product.productName, normalizeName],
+            [existing.service_id, product.serviceId, value => Number(value)],
+            [existing.subservice_id, product.subserviceId, value => Number(value)],
+            [existing.product_type, product.productType, value => String(value || '').toUpperCase()],
+            [existing.customer_category, product.customerCategory, value => String(value || '').toUpperCase()],
+          ];
+          const metadataCompatible = metadataValues.every(([oldValue, newValue, normalize]) =>
+            oldValue == null || normalize(oldValue) === normalize(newValue));
+          const metadataMissing = metadataValues.some(([oldValue]) => oldValue == null || String(oldValue).trim() === '');
+          if (identityMatches && metadataCompatible && existing.active === false && metadataMissing) {
+            metadataUpdates.push(product);
+          } else if (identityMatches && metadataCompatible) {
+            alreadyPresent.push(product.productId);
+          } else {
+            conflicts.push({ productId: product.productId, existingProductId: product.productId,
+              operator: product.operator, amount: product.amount, currency: product.currency,
+              reason: 'Existing product ID has a country, operator, denomination, or product metadata conflict; manual review required.' });
+          }
           continue;
         }
         const key = `${product.operator.trim().toLowerCase()}|${product.amount}|${product.currency}`;
@@ -5306,7 +5351,10 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         detailProductsVerified: detailedProducts.length,
         validProducts: candidates.length,
         newProducts: toInsert.length,
+        metadataUpdateCount: metadataUpdates.length,
+        metadataUpdates: metadataUpdates.map(product => ({ productId: product.productId, productName: product.productName, customerCategory: product.customerCategory })),
         alreadyPresentCount: alreadyPresent.length,
+        excludedReasonCounts,
         conflictCount: conflicts.length,
         rejectedCount: rejected.length,
         alreadyPresent,
@@ -5317,7 +5365,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         productsRemainDisabled: true,
         transactionCreated: false,
         paymentCreated: false,
-        note: 'Country catalog preview completed. No database rows were changed. Confirm import to add new valid products as disabled.',
+        note: 'Mobile catalog preview completed. Only Mobile/Airtime and Mobile/Data products plus bundles with a DATA benefit are eligible. Existing inactive products may receive missing provider metadata after explicit confirmation. No product is activated and no transaction is created.',
       };
 
       if (!confirmImport) return res.json(summary);
@@ -5328,13 +5376,19 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         const result = await client.query(
           `INSERT INTO product_catalog
             (country, operator, amount, currency, product_id, price_eur_cents,
-             wholesale_price_eur_cents, bonus_amount, active, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 0, FALSE, NOW())
+             wholesale_price_eur_cents, product_name, product_description,
+             service_id, service_name, subservice_id, subservice_name,
+             product_type, customer_category, product_tags, benefit_types,
+             bonus_amount, active, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, 0, FALSE, NOW())
            ON CONFLICT DO NOTHING
            RETURNING id, country, operator, amount, currency, product_id,
+                     product_name, product_type, customer_category,
                      price_eur_cents, wholesale_price_eur_cents, active`,
           [country, product.operator, product.amount, product.currency, product.productId,
-            product.retailCents, product.wholesaleCents]
+            product.retailCents, product.wholesaleCents, product.productName, product.productDescription,
+            product.serviceId, product.serviceName, product.subserviceId, product.subserviceName,
+            product.productType, product.customerCategory, JSON.stringify(product.tags), JSON.stringify(product.benefitTypes)]
         );
         if (result.rowCount === 1) {
           const operatorMapping = await ensureCatalogOperatorMapping(
@@ -5343,13 +5397,39 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           imported.push({ ...result.rows[0], operatorId: operatorMapping.operatorId, mappingCreated: operatorMapping.mappingCreated });
         }
       }
+      const metadataUpdated = [];
+      for (const product of metadataUpdates) {
+        const updated = await client.query(
+          `UPDATE product_catalog SET product_name=$1,product_description=$2,
+             service_id=$3,service_name=$4,subservice_id=$5,subservice_name=$6,
+             product_type=$7,customer_category=$8,product_tags=$9::jsonb,benefit_types=$10::jsonb,
+             updated_at=NOW()
+           WHERE product_id=$11 AND country=$12 AND operator=$13 AND amount=$14
+             AND currency=$15 AND active=FALSE
+             AND (product_name IS NULL OR product_name=$1)
+             AND (product_type IS NULL OR product_type=$7)
+           RETURNING id,country,operator,amount,currency,product_id,product_name,product_type,customer_category,active`,
+          [product.productName,product.productDescription,product.serviceId,product.serviceName,
+           product.subserviceId,product.subserviceName,product.productType,product.customerCategory,
+           JSON.stringify(product.tags),JSON.stringify(product.benefitTypes),product.productId,country,
+           product.operator,product.amount,product.currency]);
+        if (updated.rowCount !== 1) {
+          throw new Error('An existing inactive catalog row changed or conflicts with provider metadata; import was rolled back.');
+        }
+        const operatorMapping = await ensureCatalogOperatorMapping(
+          client, updated.rows[0].country, updated.rows[0].operator, updated.rows[0].id
+        );
+        metadataUpdated.push({ ...updated.rows[0], operatorId: operatorMapping.operatorId, mappingCreated: operatorMapping.mappingCreated });
+      }
       await client.query('COMMIT');
       return res.status(200).json({
         ...summary,
+        metadataUpdatedCount: metadataUpdated.length,
+        metadataUpdated,
         importedCount: imported.length,
         imported,
         importConfirmed: true,
-        note: 'Verified country products were added as disabled and linked to inactive operator records for one-sample approval and later automatic verification. Existing products and conflicts were preserved; no activation occurred.',
+        note: 'Eligible Mobile/Airtime and Mobile/Data products were added or metadata-enriched as disabled and linked to inactive operator records. Voice-only bundles, eSIM, utilities/TV, PIN and payment products were excluded. No activation occurred.',
       });
     } catch (dbError) {
       try { await client.query('ROLLBACK'); } catch (_) {}
