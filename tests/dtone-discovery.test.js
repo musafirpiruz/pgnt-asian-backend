@@ -77,7 +77,7 @@ test('product discovery explicitly flags a partial result when the page safety l
   assert.match(route, /if \(page === 20\) truncated = true/);
   assert.match(route, /truncated,/);
   assert.match(route, /complete: !truncated/);
-  assert.match(route, /Partial read-only search/);
+  assert.match(route, /Partial read-only Mobile catalog search/);
 });
 
 
@@ -313,7 +313,7 @@ test('DT One catalog sync excludes unsupported service categories and voice-only
   const route = server.slice(start, end);
   assert.match(route, /classification\.eligible/);
   assert.match(route, /excludedReasonCounts/);
-  assert.match(route, /only Mobile\/Airtime and Mobile\/Data products plus bundles with a DATA benefit/);
+  assert.match(route, /Only Mobile\/Airtime and Mobile\/Data products plus bundles with a DATA benefit/);
   assert.match(route, /ranged_product_requires_range_catalog/);
 });
 
