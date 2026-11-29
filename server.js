@@ -16,7 +16,7 @@ const Stripe = require('stripe');
 const { Pool } = require('pg');
 const { executeReservedRefund } = require('./refund-flow');
 const { parseRangedProductCapability, isValidRangedDestinationAmount } = require('./dtone-ranged');
-const { evaluateDtOneCatalogMatch } = require('./catalog-auto-verification');
+const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('./catalog-auto-verification');
 const { isValidDestinationAmount } = require('./destination-amount-policy');
 
 const app = express();
@@ -3433,7 +3433,10 @@ app.post('/api/admin/country-operators/:operatorId/catalog-auto-verify', require
        FROM product_catalog p
        LEFT JOIN country_operator_products m
          ON m.product_catalog_id=p.id AND m.country_code=$1 AND m.operator_key=$2
-       WHERE p.country=$1 AND LOWER(BTRIM(p.operator))=LOWER(BTRIM($5))
+       WHERE p.country=$1 AND (
+           LOWER(BTRIM(p.operator))=LOWER(BTRIM($5)) OR
+           ($1='AF' AND UPPER(BTRIM(p.operator))='ATOMA AFGHANISTAN' AND UPPER(BTRIM($5))='ATOMA')
+         )
          AND p.id<>$3 AND p.id>$4 AND p.active=FALSE
          AND (m.id IS NULL OR (m.verified_at IS NULL AND m.active=FALSE))
          AND NOT EXISTS (
@@ -4943,7 +4946,7 @@ app.post('/api/admin/catalog/:productId/refresh-prices', express.json(), require
 // later one-sample approval can automatically verify every denomination.
 async function ensureCatalogOperatorMapping(client, country, operatorName, productCatalogId) {
   const countryCode = normalizeCountry(country);
-  const displayName = String(operatorName || '').trim().replace(/\\s+/g, ' ');
+  const displayName = normalizeCatalogOperatorName(countryCode, operatorName);
   const operatorKey = displayName.toLowerCase()
     .replace(/[^a-zA-Z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
