@@ -21,8 +21,13 @@ function validRunId(value) {
 function registerDtOneMasterWorkbookRoutes({
   app, express, pool, requireAdmin, dtoneApiBaseUrl, dtoneApiBaseUrlExplicit, getDtOneAuthHeader,
 }) {
-  if (!app || !express || typeof requireAdmin !== 'function') {
-    throw new Error('DT One master reconciliation routes require app, express, and admin authentication.');
+  if (
+    !app ||
+    !express ||
+    typeof requireAdmin !== 'function' ||
+    typeof getDtOneAuthHeader !== 'function'
+  ) {
+    throw new Error('DT One master reconciliation routes require app, express, admin authentication, and a credential provider.');
   }
 
   let apiOrigin = null;
@@ -313,6 +318,16 @@ function registerDtOneMasterWorkbookRoutes({
       }
       if (req.headers['x-read-only-confirmation'] !== 'true') {
         return res.status(400).json({ confirmationRequired: true, error: 'Explicit read-only reconciliation confirmation is required.' });
+      }
+      try {
+        // Fail before writing the 1,960-row staging report if provider credentials
+        // are missing or malformed. The generated header is never logged or returned.
+        const authHeader = getDtOneAuthHeader();
+        if (typeof authHeader !== 'string' || !/^Basic [A-Za-z0-9+/]+={0,2}$/.test(authHeader)) {
+          throw new Error('DT One Basic authentication header is invalid.');
+        }
+      } catch (_) {
+        return res.status(503).json({ error: 'DT One API credentials are not configured correctly; no reconciliation run was created.' });
       }
       if (!Buffer.isBuffer(req.body)) {
         return res.status(415).json({ error: 'Upload the official XLSX workbook using the XLSX content type.' });
