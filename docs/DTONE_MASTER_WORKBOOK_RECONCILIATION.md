@@ -2,7 +2,7 @@
 
 ## Safety boundary
 
-The user-confirmed official workbook is the expected catalog baseline. This reconciliation core compares that baseline with normalized per-product DT One detail responses. It does not discover arbitrary provider products, make API calls, write PostgreSQL, create orders, charge Stripe, create DT One transactions, or activate products.
+The user-confirmed official workbook is the expected catalog baseline. This reconciliation core compares that baseline with normalized per-product DT One detail responses. The upload parser additionally pins the approved file content to SHA-256 `89dbffdb414d45b2e3475c788bfeefe3374e679de150a8a3dd13a7a8ba8f568c`; renaming a different workbook to the expected filename is not sufficient. Any future official workbook revision must be explicitly reviewed and the approved hash updated in code. It does not discover arbitrary provider products, make API calls, write PostgreSQL, create orders, charge Stripe, create DT One transactions, or activate products.
 
 ## Input contract
 
