@@ -358,3 +358,13 @@ test('country catalog sync fetches details only for fixed Mobile/Airtime, Data, 
   assert.match(route, /!\[11, 12, 13\]\.includes\(subserviceId\)/);
   assert.match(route, /productType !== 'FIXED_VALUE_RECHARGE'/);
 });
+
+
+test('batch preview loads and locks product identity metadata before DT One name verification', () => {
+  const start = server.indexOf("app.post('/api/admin/country-operators/:operatorId/catalog-batch-preview'");
+  const end = server.indexOf('// Small browser page for the owner to run the read-only product check', start);
+  const route = server.slice(start, end);
+  assert.equal((route.match(/p\.product_name,p\.product_description,p\.service_id,p\.service_name/g) || []).length, 2);
+  assert.match(route, /String\(row\.product_name\|\|'\'\)\!==String\(original\.product_name\|\|'\'\)/);
+  assert.match(route, /evaluateDtOneCatalogMatch\(\{\.\.\.row,active:row\.product_active\},providerProduct\)/);
+});
