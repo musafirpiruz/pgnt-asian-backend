@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const ExcelJS = require('exceljs');
 const {
   parseOfficialMasterWorkbook,
@@ -58,7 +59,7 @@ async function makeWorkbook({ duplicateId = false } = {}) {
 
 test('parses the 1,960-row workbook with all four country counts and all product types', async () => {
   const buffer = await makeWorkbook();
-  const parsed = await parseOfficialMasterWorkbook(buffer, SOURCE_NAME);
+  const parsed = await parseOfficialMasterWorkbook(buffer, SOURCE_NAME, crypto.createHash('sha256').update(buffer).digest('hex'));
   assert.equal(parsed.rowCount, 1960);
   assert.deepEqual(parsed.countryCounts, {
     Afghanistan: 542,
@@ -80,7 +81,7 @@ test('parses the 1,960-row workbook with all four country counts and all product
 test('rejects duplicate Product IDs before staging', async () => {
   const buffer = await makeWorkbook({ duplicateId: true });
   await assert.rejects(
-    () => parseOfficialMasterWorkbook(buffer, SOURCE_NAME),
+    () => parseOfficialMasterWorkbook(buffer, SOURCE_NAME, crypto.createHash('sha256').update(buffer).digest('hex')),
     /Duplicate workbook Product ID/
   );
 });
@@ -88,7 +89,16 @@ test('rejects duplicate Product IDs before staging', async () => {
 test('rejects an unrecognized workbook filename', async () => {
   const buffer = await makeWorkbook();
   await assert.rejects(
-    () => parseOfficialMasterWorkbook(buffer, 'other-catalog.xlsx'),
+    () => parseOfficialMasterWorkbook(buffer, 'other-catalog.xlsx', crypto.createHash('sha256').update(buffer).digest('hex')),
     /official PGNT/
+  );
+});
+
+
+test('rejects a workbook whose content hash is not the approved official master file', async () => {
+  const buffer = await makeWorkbook();
+  await assert.rejects(
+    () => parseOfficialMasterWorkbook(buffer, SOURCE_NAME),
+    /SHA-256 does not match the approved official master catalog/
   );
 });
