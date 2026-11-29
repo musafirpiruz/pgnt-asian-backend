@@ -7,9 +7,9 @@ Last verified: 2026-11-29 (UTC)
 - Active PR: #255 — https://github.com/musafirpiruz/pgnt-asian-backend/pull/255
 - Head branch: `feature/local-currency-minimum-amount`
 - Base branch: `feature/referral-links-no-manual-codes`
-- Verified head commit at checkpoint: `7053d0d35524b27ba0ac21355795606a1c6bcb5f`
+- Verified head commit at checkpoint: `7f253c7a065cdbb07ef4f24f084501475dce300f`
 - PR state: OPEN, DRAFT, UNMERGED; mergeable at last check.
-- Changed files at last check: 18.
+- Changed files at last check: 19.
 - Do not merge, deploy, run database migrations, activate products/operators/countries, or perform live payments/top-ups/refunds without the user's explicit permission.
 
 ## User's non-negotiable workflow
@@ -40,9 +40,11 @@ Last verified: 2026-11-29 (UTC)
 - 🟢 Existing inactive records can be metadata-enriched only after explicit admin import confirmation; conflicts are rejected.
 - 🟢 Manual product import uses the same mobile product eligibility checks and saves provider metadata.
 - 🟢 Batch preview includes product identity metadata in its unchanged-record checks.
+- 🟢 Added a separate admin operator-sync endpoint with preview-first and explicit confirmation; it stores all complete DT One-discovered operators with provider IDs as INACTIVE, with country/key/provider-ID collision checks, transaction rollback on conflict, and idempotent repeat behavior.
+- 🟢 Added a separate admin checkbox/button for saving discovered networks as INACTIVE; the existing read-only discovery button remains read-only.
 - 🟢 Added migration `029_dtone_mobile_product_metadata.sql`; registered in `migrate.js`. It has NOT been run against production.
 - 🟢 Admin auto-verification UI can continue in batches up to 25 until all pages are processed, checking that no activation or transaction occurs.
-- 🟢 Latest CI at commit `7053d0d35524b27ba0ac21355795606a1c6bcb5f`: Backend Syntax Check SUCCESS; Backend Tests SUCCESS, 394 passed / 0 failed.
+- 🟢 Latest CI at commit `7f253c7a065cdbb07ef4f24f084501475dce300f`: Backend Syntax Check SUCCESS; Backend Tests SUCCESS, 397 passed / 0 failed.
 - 🟢 PR remains open, draft, unmerged. No deployment or database migration was performed.
 
 ## Important incomplete items / known limits
@@ -56,9 +58,9 @@ Last verified: 2026-11-29 (UTC)
 
 ## Exact next step
 1. Re-fetch PR #255 and confirm the current head SHA before editing.
-2. Review CI results at the current SHA and the final diff.
-3. Continue the operator/network completeness task: design a safe, explicitly confirmed admin sync that can persist every provider operator as inactive, with stable provider ID, country/key collision checks, idempotency, and no activation. First inspect existing schema constraints/indexes and tests; add focused tests before implementation.
-4. Then verify DT One service/subservice identifiers and product metadata using read-only provider responses if the configured environment permits. Never use a write endpoint.
+2. Operator sync route/UI and focused regression tests are now implemented; latest CI is green at 397 tests. Re-fetch current PR head before continuing.
+3. Next, validate the operator-sync preview against DT One's configured read-only API (if accessible) for all four countries; inspect completeness, provider IDs, normalized names and any collision response. Do not confirm-import or activate until the user explicitly approves the actual import.
+4. Verify DT One service/subservice identifiers and benefit shapes from read-only provider responses. If IDs/shapes differ, adjust classifier and tests before catalog sync.
 5. After that, implement and test range-aware products as a separate scoped task if still needed; do not mix it into the fixed-product flow.
 6. Keep PR #255 open and draft. Ask before merge/deploy/migration/activation.
 
