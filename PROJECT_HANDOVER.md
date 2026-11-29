@@ -5,64 +5,73 @@ Last verified: 2026-11-29 (UTC)
 ## Current working point
 - Repository: `musafirpiruz/pgnt-asian-backend`
 - Active PR: #255 — https://github.com/musafirpiruz/pgnt-asian-backend/pull/255
+- PR title: `Use DT One destination amount limits and complete operator auto-verification`
 - Head branch: `feature/local-currency-minimum-amount`
 - Base branch: `feature/referral-links-no-manual-codes`
-- Verified head commit at checkpoint: `7f253c7a065cdbb07ef4f24f084501475dce300f`
-- PR state: OPEN, DRAFT, UNMERGED; mergeable at last check.
-- Changed files at last check: 19.
-- Do not merge, deploy, run database migrations, activate products/operators/countries, or perform live payments/top-ups/refunds without the user's explicit permission.
+- Latest code commit: `f887b73371c53a8032270790369661f57a427692`
+- PR state at checkpoint: OPEN, DRAFT, UNMERGED; mergeable true at last check.
+- Changed files at checkpoint: 22.
+- Latest CI for code commit `f887b733...`: Backend Syntax Check SUCCESS; Backend Tests SUCCESS (398 passed / 0 failed); Dart Analyze SUCCESS.
+- Android release APK build for code commit `f887b733...` is still IN PROGRESS (workflow run 46216347496). Do not claim APK success until Verify APK and Upload APK steps complete.
+- Do not merge, deploy, run production database migrations, activate products/operators/countries, or perform live payments/top-ups/refunds without explicit approval.
 
 ## User's non-negotiable workflow
 1. Continue the existing PGNT ASIAN TOPUP project. Never rebuild from scratch.
 2. Work on one task at a time; finish and verify it before moving to another.
-3. Keep every code change committed to the active GitHub branch so it survives chat changes.
-4. Before any new chat handoff, update this file with the latest branch, commit SHA, test state, completed work, pending work, and exact next step.
-5. Never claim a test, migration, deployment, provider check, or production action succeeded without evidence.
-6. No secrets should be requested or printed.
-7. Preserve existing production safety: no activation, no real DT One transaction, no real Stripe charge, no refund, no production migration or deployment without explicit approval.
-8. Report in Pashto. Use 🟢 complete, 🟡 partial, 🔴 failed.
+3. When a feature is implemented and verified, reflect it consistently across Backend, Admin Panel, and Flutter where each layer uses it. Do not leave one layer showing an obsolete or incomplete version.
+4. Keep every code change committed to the active GitHub branch so it survives chat changes.
+5. Before any new chat handoff, update this file with latest branch, commit SHA, CI state, completed work, pending work, and exact next step.
+6. Never claim a test, migration, deployment, provider check, or production action succeeded without evidence.
+7. Never request or print secrets. Do not ask the user to paste DT One credentials, ADMIN_API_KEY, Stripe secrets, or Firebase secrets into chat.
+8. Preserve production safety: no activation, real DT One transaction, real Stripe charge, refund, production migration or deployment without explicit approval.
+9. Report in Pashto. Use 🟢 complete, 🟡 partial, 🔴 failed.
 
 ## Confirmed scope
 - Supported countries: Afghanistan (AF/AFG, AFN), Pakistan (PK/PAK, PKR), India (IN/IND, INR), Bangladesh (BD/BGD, BDT).
 - Customer-facing services: Mobile Airtime and Internet/Data. Bundles are eligible only when DT One confirms a DATA benefit.
 - Exclude eSIM, Television/DTH, utilities, PIN products, and voice/SMS-only bundles.
-- Stripe remains the existing payment provider and EUR remains the customer payment currency. This PR must not duplicate or replace Stripe integration.
+- Stripe remains the existing payment provider and EUR remains the customer payment currency. Do not duplicate or replace Stripe integration.
 - Use the user's approved Excel RETAIL PRICE (EUR) as the catalog retail price source; do not silently recalculate or overwrite that price.
-- The user approved removing the generic 75–3000 destination amount cap. Provider product denomination/range and Stripe's EUR minimum must still be validated separately.
+- The generic 75–3000 destination amount cap was removed. Product-specific fixed denomination or provider range, country currency, positive safe integer, and Stripe's EUR minimum must still be validated.
 
 ## Work committed in PR #255
-- 🟢 Removed the generic 75–3000 amount cap in `destination-amount-policy.js`; validates supported country currency and positive safe integer.
-- 🟢 Existing checkout and pricing quote paths continue validating destination country/currency; fixed catalog amount is checked against the catalog product.
-- 🟢 Added `dtone-mobile-product.js` to classify Mobile/Airtime, Mobile/Data, and bundles with a confirmed DATA benefit.
-- 🟢 Catalog discovery/import excludes eSIM, TV/utilities, PIN/payment, voice-only bundles, and other unsupported service categories.
-- 🟢 Added provider product name, description, service/subservice IDs and names, product type, customer category, tags, and benefit types to catalog schema/migration.
-- 🟢 Product name and classification are checked during sample and automatic verification; metadata is persisted for inactive catalog records.
-- 🟢 Existing inactive records can be metadata-enriched only after explicit admin import confirmation; conflicts are rejected.
-- 🟢 Manual product import uses the same mobile product eligibility checks and saves provider metadata.
-- 🟢 Batch preview includes product identity metadata in its unchanged-record checks.
-- 🟢 Added a separate admin operator-sync endpoint with preview-first and explicit confirmation; it stores all complete DT One-discovered operators with provider IDs as INACTIVE, with country/key/provider-ID collision checks, transaction rollback on conflict, and idempotent repeat behavior.
-- 🟢 Added a separate admin checkbox/button for saving discovered networks as INACTIVE; the existing read-only discovery button remains read-only.
-- 🟢 Added migration `029_dtone_mobile_product_metadata.sql`; registered in `migrate.js`. It has NOT been run against production.
-- 🟢 Admin auto-verification UI can continue in batches up to 25 until all pages are processed, checking that no activation or transaction occurs.
-- 🟢 Latest CI at commit `7f253c7a065cdbb07ef4f24f084501475dce300f`: Backend Syntax Check SUCCESS; Backend Tests SUCCESS, 397 passed / 0 failed.
-- 🟢 PR remains open, draft, unmerged. No deployment or database migration was performed.
+- 🟢 Removed generic 75–3000 amount cap in `destination-amount-policy.js`; validates supported country currency and positive safe integer.
+- 🟢 Existing fixed-product quote and checkout paths validate destination country/currency and exact catalog denomination.
+- 🟢 Added `dtone-mobile-product.js` classification for Mobile/Airtime, Mobile/Data, and bundles only when a DATA benefit is confirmed.
+- 🟢 Product discovery/import excludes eSIM, TV/utilities, PIN/payment, voice-only bundles, and other unsupported categories.
+- 🟢 Added provider product identity/classification metadata to catalog schema and migration `029_dtone_mobile_product_metadata.sql`; migration registered but NOT run in production.
+- 🟢 Product name/classification checks are integrated into sample and automatic verification; metadata persists for inactive catalog records.
+- 🟢 Manual product import uses the same eligibility checks and stores provider metadata.
+- 🟢 Batch preview includes product identity metadata in unchanged-record checks.
+- 🟢 Separate operator-sync endpoint previews first, requires explicit confirmation to save discovered operators as INACTIVE, validates provider IDs and identity conflicts, rolls back on conflicts, and is idempotent.
+- 🟢 Admin Panel has separate operator-sync controls; existing read-only discovery remains read-only.
+- 🟢 Admin auto-verification can continue through all pages in batches up to 25, recording technical verification only; it does not activate products or create transactions.
+- 🟢 Flutter `main.dart` no longer enforces the obsolete 10–3000 input limit; it accepts positive safe integers up to JavaScript's exact safe-integer ceiling, allows 16 digits, and leaves product denomination/range validation to the server.
+- 🟢 Flutter now starts with the first suggested amount and resets to the first suggested amount for the selected country's currency instead of hard-coding 10.
+- 🟢 Added a regression test proving Flutter amount input follows the backend positive safe-integer policy.
+- 🟢 Updated the country-change regression test to assert the new country-specific suggested amount behavior.
+- 🟢 Updated `.github/workflows/build-apk.yml` so APK validation runs on PRs targeting `feature/referral-links-no-manual-codes` as well as `main`.
+- 🟢 Latest Backend Syntax Check passed at `f887b733...`.
+- 🟢 Latest Backend Tests passed: 398 passed / 0 failed at `f887b733...`.
+- 🟢 Dart Analyze passed at `f887b733...`.
+- 🟡 Android release APK build for `f887b733...` is still running; verify the release build, APK file, and artifact upload before marking this Flutter parity task complete.
+- 🟢 PR remains open, draft, unmerged. No deployment or production migration has been performed.
 
-## Important incomplete items / known limits
-- 🟡 Provider live catalog/operator completeness has NOT been confirmed against DT One credentials/environment in this checkpoint.
-- 🟡 `/api/admin/dtone/operators` currently performs read-only pagination (up to 20 pages × 100) and reports truncation. It does not persist every discovered DT One operator into `country_operators`; current canonical operator rows are generally created from imported product mappings.
-- 🟡 The standard catalog import currently accepts FIXED_VALUE_RECHARGE only. RANGED_VALUE_RECHARGE is visible in discovery but excluded from the fixed-denomination catalog pending a safe range-aware catalog/import/checkout implementation. Do not imply ranged products are ready for customers.
-- 🟡 The Excel workbook's 1,960 rows must be compared with provider catalog data by product ID, name, country, operator, service/subservice, destination currency/amount, and RETAIL PRICE (EUR). Do not assume all rows are eligible; exclude non-mobile products and voice/SMS-only bundles.
-- 🟡 Confirm DT One service/subservice identifiers and benefit shapes against actual read-only provider responses before relying on fixed numeric IDs or marking provider coverage complete.
-- 🟡 Stripe EUR minimum charge, product price floor, exact fixed denomination and any range limits must be checked in the real quote/checkout path; removing 75–3000 does not mean arbitrary amounts can be sent to DT One.
-- 🟡 No end-to-end provider sandbox test, production test, migration execution, product activation, operator activation, or app release has been completed by this checkpoint.
+## Important incomplete items / risks
+- 🟡 DT One live operator/catalog preview has not been verified using the configured environment. The new operator sync endpoint has not been exercised against live read-only DT One responses.
+- 🟡 Confirm actual DT One service/subservice identifiers and benefit shapes from read-only provider responses before claiming catalog coverage.
+- 🟡 Ranged products are NOT customer-ready end-to-end. Current branch can discover ranged candidates and save verified ranged capability metadata as INACTIVE through an admin import endpoint. The customer `/api/pricing/quote` and `/api/payments/checkout` paths still use the fixed-denomination catalog; the Flutter app has no ranged-product selection/min/max/increment flow, and the Admin Panel does not yet provide a complete ranged-product workflow. Do not claim ranged top-ups are active or ready.
+- 🟡 The range capability parser and admin metadata import do not yet establish safe customer pricing, Stripe checkout, DT One fulfillment/confirmation, failure reconciliation, or app UI for ranged amounts.
+- 🟡 The Excel workbook's 1,960 rows still need comparison against provider catalog by product ID, product name, country, operator, service/subservice, product type, destination currency/amount, and RETAIL PRICE (EUR). Exclude non-mobile products and bundles without confirmed DATA benefit.
+- 🟡 Stripe EUR minimum, fixed denomination and any range limits must remain enforced on the actual server quote/checkout path.
+- 🟡 No live DT One preview, production migration, product/operator/country activation, production deployment, real payment/top-up/refund, or app release has been completed.
 
 ## Exact next step
-1. Re-fetch PR #255 and confirm the current head SHA before editing.
-2. Operator sync route/UI and focused regression tests are now implemented; latest CI is green at 397 tests. Re-fetch current PR head before continuing.
-3. Next, validate the operator-sync preview against DT One's configured read-only API (if accessible) for all four countries; inspect completeness, provider IDs, normalized names and any collision response. Do not confirm-import or activate until the user explicitly approves the actual import.
-4. Verify DT One service/subservice identifiers and benefit shapes from read-only provider responses. If IDs/shapes differ, adjust classifier and tests before catalog sync.
-5. After that, implement and test range-aware products as a separate scoped task if still needed; do not mix it into the fixed-product flow.
-6. Keep PR #255 open and draft. Ask before merge/deploy/migration/activation.
+1. Finish workflow run `46216347496` for commit `f887b733...`; verify `Build release APK`, `Verify APK`, and `Upload APK`. If it fails, inspect the exact log and fix only that failure before moving on.
+2. Once APK build passes, mark the Flutter amount-input parity subtask complete.
+3. Continue the read-only DT One operator preview for AFG, PAK, IND, and BGD if the authenticated Admin Panel session is available. If it is not available, ask the user to run the read-only preview in Admin Panel and share only the non-secret JSON result; never ask for an API key.
+4. After the operator preview task is complete, scope the ranged-product work as a separate end-to-end feature across backend pricing/checkout/DT One fulfillment, Admin Panel, Flutter UI, translations, and regression tests. Keep ranged products inactive until the full path is verified and explicitly approved.
+5. Keep PR #255 open and draft. Ask before merge, production migration, deployment, or product/operator/country activation.
 
 ## New-chat instruction
-Start from this checkpoint and the latest live GitHub PR #255 head—not from older summaries or an earlier commit. First inspect the current PR/head/CI, compare it with this checkpoint, and continue only the exact next step above. Do not redo completed work or reset/rebuild the project.
+Start from this checkpoint and the latest live PR #255 head—not from older summaries. First inspect the current PR/head/CI and the APK run status. Finish the pending APK verification above before starting another task. Do not repeat completed work or reset/rebuild the project.
