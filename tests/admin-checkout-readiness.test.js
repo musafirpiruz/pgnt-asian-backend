@@ -98,8 +98,11 @@ test('verified DT One import keeps provider wholesale and retail prices in separ
   assert.match(route, /providerProduct\.prices\?\.retail\?\.amount/);
   assert.match(route, /providerProduct\.prices\?\.wholesale\?\.amount/);
   assert.match(route, /price_eur_cents,\s*wholesale_price_eur_cents/);
-  assert.match(route, /\[country, operator, amountValue, currency, productId, retailCents, wholesaleCents\]/);
-  assert.match(route, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, 0, FALSE, NOW\(\)\)/);
+  assert.match(route, /product_name, product_description/);
+  assert.match(route, /product_type, customer_category, product_tags, benefit_types/);
+  assert.match(route, /\[country, operator, amountValue, currency, productId, retailCents, wholesaleCents,/);
+  assert.match(route, /classification\.productName/);
+  assert.match(route, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12, \$13, \$14, \$15, \$16::jsonb, \$17::jsonb, 0, FALSE, NOW\(\)\)/);
   assert.match(route, /activationChanged:\s*false/);
   assert.match(route, /transactionCreated:\s*false/);
   assert.match(route, /alreadyRegistered:\s*true/);
@@ -108,7 +111,7 @@ test('verified DT One import keeps provider wholesale and retail prices in separ
 
 test('catalog import refuses to overwrite existing product prices and requires manual conflict review', () => {
   const routeStart = server.indexOf("app.post('/api/admin/catalog/:productId/import', requireAdmin");
-  const routeEnd = server.indexOf("\n\n// Read-only product discovery", routeStart);
+  const routeEnd = server.indexOf("\n\n// Automatically discover and prepare every valid product", routeStart);
   const route = server.slice(routeStart, routeEnd);
 
   assert.match(route, /SELECT id, product_id, country, operator, amount, currency, active FROM product_catalog WHERE product_id = \$1 FOR UPDATE/);
