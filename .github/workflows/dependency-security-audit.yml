@@ -24,7 +24,7 @@ jobs:
         run: |
           node --version
           npm --version
-      - name: Install current dependencies for diagnostic audit
+      - name: Install current dependencies for security audit
         run: npm install --ignore-scripts
       - name: Enforce production and full dependency audits
         run: |
