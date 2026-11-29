@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const adminPanel = fs.readFileSync(path.join(__dirname, '..', 'admin-panel.html'), 'utf8');
 
 test('DT One product discovery supports all four requested country ISO codes', () => {
   for (const code of ['AFG', 'PAK', 'IND', 'BGD']) {
@@ -367,4 +368,9 @@ test('batch preview loads and locks product identity metadata before DT One name
   assert.equal((route.match(/p\.product_name,p\.product_description,p\.service_id,p\.service_name/g) || []).length, 2);
   assert.ok(route.includes("String(row.product_name||'')!==String(original.product_name||'')"));
   assert.match(route, /evaluateDtOneCatalogMatch\(\{\.\.\.row,active:row\.product_active\},providerProduct\)/);
+});
+
+
+test('admin sample selector displays the verified provider product name', () => {
+  assert.match(adminPanel, /item\.productName\|\|'د محصول نوم نشته'/);
 });
