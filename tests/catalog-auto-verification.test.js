@@ -87,12 +87,12 @@ test('fails closed for incomplete provider payloads', () => {
   assert.equal(evaluateDtOneCatalogMatch(catalog(), {}).verified, false);
 });
 
-test('only auto-verifies fixed recharge denominations that are integer values from 75 to 3000', () => {
+test('auto-verifies only supported fixed recharge products with exact positive integer denominations', () => {
   for (const remote of [
     provider({ type: 'RANGED_VALUE_RECHARGE' }),
     provider({ type: 'FIXED_VALUE_PIN_PURCHASE' }),
-    provider({ destination: { amount: 74, unit: 'AFN' } }),
-    provider({ destination: { amount: 3001, unit: 'AFN' } }),
+    provider({ destination: { amount: 0, unit: 'AFN' } }),
+    provider({ destination: { amount: -1, unit: 'AFN' } }),
     provider({ destination: { amount: 115.5, unit: 'AFN' } }),
   ]) {
     const result = evaluateDtOneCatalogMatch(catalog(), remote);
@@ -101,7 +101,7 @@ test('only auto-verifies fixed recharge denominations that are integer values fr
   }
 });
 
-test('fixed-denomination verification uses the 75-unit minimum in each destination currency', () => {
+test('fixed recharge verification accepts exact provider denominations below 75 and above 3000', () => {
   const cases = [
     ['AF', 'AFG', 'AFN', 'ATOMA'],
     ['PK', 'PAK', 'PKR', 'Jazz'],
@@ -109,20 +109,18 @@ test('fixed-denomination verification uses the 75-unit minimum in each destinati
     ['BD', 'BGD', 'BDT', 'Grameenphone'],
   ];
   for (const [country, providerCountry, currency, operator] of cases) {
-    const local = catalog({ country, currency, operator, amount: 75 });
-    const remote = provider({
-      operator: { id: 88, name: operator, country: { iso_code: providerCountry } },
-      destination: { amount: 75, unit: currency },
-    });
-    assert.equal(evaluateDtOneCatalogMatch(local, remote).verified, true, country);
-    assert.equal(evaluateDtOneCatalogMatch(
-      { ...local, amount: 74 },
-      { ...remote, destination: { amount: 74, unit: currency } },
-    ).verified, false, country);
-    assert.equal(evaluateDtOneCatalogMatch(
-      local,
-      { ...remote, destination: { amount: 75, unit: 'EUR' } },
-    ).verified, false, country);
+    for (const amount of [1, 74, 75, 3000, 3001, 5000]) {
+      const local = catalog({ country, currency, operator, amount });
+      const remote = provider({
+        operator: { id: 88, name: operator, country: { iso_code: providerCountry } },
+        destination: { amount, unit: currency },
+      });
+      assert.equal(evaluateDtOneCatalogMatch(local, remote).verified, true, country + ':' + amount);
+      assert.equal(evaluateDtOneCatalogMatch(
+        { ...local, amount: amount + 1 },
+        remote,
+      ).verified, false, country + ':' + amount + ':catalog denomination mismatch');
+    }
   }
 });
 
