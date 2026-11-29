@@ -132,6 +132,7 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
       currency: providerCurrency,
       productType: providerType,
       productName: providerProductName,
+      productDescription: String(providerProduct.description || '').trim(),
       serviceId: metadata.serviceId,
       serviceName: metadata.serviceName,
       subserviceId: metadata.subserviceId,
