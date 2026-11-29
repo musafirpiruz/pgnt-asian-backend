@@ -902,6 +902,8 @@ async function runMigration() {
       { version: "027_opaque_referral_links", file: "027_opaque_referral_links.sql" },
       { version: "028_firebase_uid_referral_identity", file: "028_firebase_uid_referral_identity.sql" },
       { version: "029_dtone_mobile_product_metadata", file: "029_dtone_mobile_product_metadata.sql" },
+      // Existing DT One master reconciliation is staging-only; keep it after current 029.
+      { version: "037_dtone_master_reconciliation_staging", file: "037_dtone_master_reconciliation_staging.sql" },
     ];
     for (const migration of canonicalCountryMigrations) {
       const applied = await client.query(
