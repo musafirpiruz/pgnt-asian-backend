@@ -35,6 +35,7 @@ test('rejects unsafe DT One API URL components and sends requests only to the va
   assert.match(source, /!parsedApiUrl\.search/);
   assert.match(source, /!parsedApiUrl\.hash/);
   assert.match(source, /apiOrigin \+ '\/v1\/products\//);
+  assert.match(source, /redirect: 'error'/);
 });
 
 test('uses explicit DT One ISO alpha-3 mappings for all four workbook countries', () => {
