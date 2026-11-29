@@ -64,6 +64,20 @@ CREATE TABLE IF NOT EXISTS product_catalog (
     CHECK (price_eur_cents > 0),
   wholesale_price_eur_cents INTEGER
     CHECK (wholesale_price_eur_cents IS NULL OR wholesale_price_eur_cents > 0),
+  product_name TEXT,
+  product_description TEXT,
+  service_id INTEGER,
+  service_name VARCHAR(80),
+  subservice_id INTEGER,
+  subservice_name VARCHAR(80),
+  product_type VARCHAR(40)
+    CHECK (product_type IS NULL OR product_type IN ('FIXED_VALUE_RECHARGE','RANGED_VALUE_RECHARGE')),
+  customer_category VARCHAR(20)
+    CHECK (customer_category IS NULL OR customer_category IN ('AIRTIME','INTERNET')),
+  product_tags JSONB NOT NULL DEFAULT '[]'::jsonb
+    CHECK (jsonb_typeof(product_tags) = 'array'),
+  benefit_types JSONB NOT NULL DEFAULT '[]'::jsonb
+    CHECK (jsonb_typeof(benefit_types) = 'array'),
   bonus_amount NUMERIC(18,2) NOT NULL DEFAULT 0,
   active BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -100,6 +114,38 @@ ALTER TABLE product_catalog
 
 ALTER TABLE product_catalog
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS product_name TEXT;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS product_description TEXT;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS service_id INTEGER;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS service_name VARCHAR(80);
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS subservice_id INTEGER;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS subservice_name VARCHAR(80);
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS product_type VARCHAR(40);
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS customer_category VARCHAR(20);
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS product_tags JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE product_catalog
+  ADD COLUMN IF NOT EXISTS benefit_types JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 
 
 -- =========================================================
