@@ -116,7 +116,8 @@ test('automatic country catalog sync deduplicates DT One product IDs and denomin
   const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
   const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
   const route = server.slice(start, end);
-  assert.match(route, /existingIdSet\.has\(product\.productId\)/);
+  assert.match(route, /existingById\.get\(product\.productId\)/);
+  assert.match(route, /metadataUpdates\.push\(product\)/);
   assert.match(route, /byDenomination\.has\(key\)/);
   assert.match(route, /ON CONFLICT DO NOTHING/);
   assert.match(route, /manual review required/);
@@ -285,4 +286,59 @@ test('ATOMA Afghanistan alias maps to the canonical operator and is included onl
   assert.match(query, /UPPER\(BTRIM\(p\.operator\)\)='ATOMA AFGHANISTAN'/);
   assert.match(query, /UPPER\(BTRIM\(\$5\)\)='ATOMA'/);
   assert.match(query, /NOT EXISTS/);
+});
+
+
+test('DT One catalog sync requests Mobile service and stores authoritative product metadata', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  const route = server.slice(start, end);
+  assert.match(route, /url\.searchParams\.set\('service_id', '1'\)/);
+  assert.match(route, /classifyDtOneMobileProduct\(item\)/);
+  assert.match(route, /productName: classification\.productName/);
+  assert.match(route, /productType: classification\.productType/);
+  assert.match(route, /customerCategory: classification\.customerCategory/);
+  assert.match(route, /product_name, product_description/);
+  assert.match(route, /metadataUpdateCount: metadataUpdates\.length/);
+  assert.match(route, /confirmImport/);
+});
+
+test('DT One catalog sync excludes unsupported service categories and voice-only bundles', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  const route = server.slice(start, end);
+  assert.match(route, /classification\.eligible/);
+  assert.match(route, /excludedReasonCounts/);
+  assert.match(route, /only Mobile\/Airtime and Mobile\/Data products plus bundles with a DATA benefit/);
+  assert.match(route, /ranged_product_requires_range_catalog/);
+});
+
+test('DT One product discovery only returns mobile airtime and data candidates', () => {
+  const start = server.indexOf("app.get('/api/admin/dtone/products', requireAdmin");
+  const end = server.indexOf('// Read-only verification of a catalog product', start);
+  const route = server.slice(start, end);
+  assert.match(route, /url\.searchParams\.set\('service_id', '1'\)/);
+  assert.match(route, /classifyDtOneMobileProduct\(product\)/);
+  assert.match(route, /catalogImportEligible: mobileClassification\.eligible/);
+  assert.match(route, /customerCategory: mobileClassification\.customerCategory/);
+  assert.match(route, /Only Airtime, Data, and Bundles with a DATA benefit are returned/);
+});
+
+test('catalog sample and automatic verification compare and persist provider product names and categories', () => {
+  assert.match(server, /p\.product_name,p\.product_description,p\.service_id,p\.service_name,p\.subservice_id,p\.subservice_name/);
+  assert.match(server, /product_name=\$3/);
+  assert.match(server, /product_type=\$9/);
+  assert.match(server, /product_tags=\$11::jsonb/);
+  assert.match(server, /product_name\|\|''\)===String\(row\.product_name\|\|''\)/);
+});
+
+test('product metadata migration is registered and included in the base schema', () => {
+  const migrate = fs.readFileSync(path.join(__dirname, '..', 'migrate.js'), 'utf8');
+  const baseSchema = fs.readFileSync(path.join(__dirname, '..', 'database.sql'), 'utf8');
+  const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '029_dtone_mobile_product_metadata.sql'), 'utf8');
+  assert.match(migrate, /029_dtone_mobile_product_metadata/);
+  for (const column of ['product_name','product_description','service_id','subservice_id','product_type','customer_category','product_tags','benefit_types']) {
+    assert.match(baseSchema, new RegExp('ADD COLUMN IF NOT EXISTS ' + column));
+    assert.match(migration, new RegExp('ADD COLUMN IF NOT EXISTS ' + column));
+  }
 });
