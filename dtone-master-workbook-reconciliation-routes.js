@@ -17,7 +17,7 @@ const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mil
 function retryAfterSeconds(value, now = Date.now()) {
   const header = String(value || '').trim();
   let seconds;
-  if (/^\\d+$/.test(header)) {
+  if (/^\d+$/.test(header)) {
     seconds = Number(header);
   } else {
     const retryAt = Date.parse(header);
