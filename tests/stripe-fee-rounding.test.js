@@ -27,6 +27,7 @@ const calculateFinalPrice = vm.runInNewContext(
     formatEuro(cents) {
       return '€' + (cents / 100).toFixed(2);
     },
+    PROJECT_APP_FEE_EUR_CENTS: 49,
   }
 );
 
@@ -84,17 +85,32 @@ test('price remains unchanged when Stripe fees are zero and no extra gross-up is
 });
 
 
-test('rejects a calculated EUR card charge below Stripe minimum of 50 cents', () => {
-  assert.throws(
-    () => calculateFinalPrice(
-      { wholesalePriceCents: 1 },
-      {
-        feeCents: 0,
-        bonusPercent: 0,
-        stripeFeePercent: 0,
-        stripeFixedFeeCents: 0,
-      }
-    ),
-    /€0\.50 minimum charge/
+test('rejects any attempt to change the fixed €0.49 project fee', () => {
+  for (const feeCents of [0, 48, 50, 59, 100]) {
+    assert.throws(
+      () => calculateFinalPrice(
+        { wholesalePriceCents: 189 },
+        {
+          feeCents,
+          bonusPercent: 0,
+          stripeFeePercent: 1.5,
+          stripeFixedFeeCents: 25,
+        }
+      ),
+      /fixed PGNT project fee of €0\\.49/
+    );
+  }
+});
+
+test('the fixed €0.49 fee and Stripe gross-up preserve a valid minimum EUR charge', () => {
+  const result = calculateFinalPrice(
+    { wholesalePriceCents: 1 },
+    {
+      feeCents: 49,
+      bonusPercent: 0,
+      stripeFeePercent: 0,
+      stripeFixedFeeCents: 0,
+    }
   );
+  assert.equal(result.finalPriceCents, 50);
 });
