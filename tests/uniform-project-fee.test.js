@@ -50,7 +50,9 @@ test('migration normalizes supported-country settings and adds a database constr
   assert.match(migrate, /038_uniform_project_fee_049/);
 });
 
-test('fee migration does not modify products, orders, payments, refunds or top-ups', () => {
-  assert.doesNotMatch(migration, /\b(?:product_catalog|orders|payments|refunds|topup|dtone_transactions)\b/i);
-  assert.doesNotMatch(migration, /\b(?:INSERT INTO|DELETE FROM)\b/i);
+test('fee migration changes only pricing_settings rows and its fee constraint', () => {
+  const sql = migration.replace(/--.*$/gm, '');
+  const targets = [...sql.matchAll(/\b(?:UPDATE|ALTER TABLE)\s+([a-z_]+)/gi)].map(match => match[1]);
+  assert.deepEqual(targets, ['pricing_settings', 'pricing_settings']);
+  assert.doesNotMatch(sql, /\b(?:INSERT INTO|DELETE FROM|TRUNCATE)\b/i);
 });
