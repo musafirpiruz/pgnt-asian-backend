@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { retryAfterSeconds } = require('../dtone-master-workbook-reconciliation-routes');
 
 const source = fs.readFileSync(
   path.join(__dirname, '..', 'dtone-master-workbook-reconciliation-routes.js'),
@@ -94,4 +95,13 @@ test('registers reconciliation staging as migration 037 after the current 029 sc
   assert.ok(reconciliation > mobileMetadata, '037 must run after current 029');
   assert.match(runner, /037_dtone_master_reconciliation_staging\.sql/);
   assert.doesNotMatch(runner, /032_.*pricing|033_.*pricing|034_.*pricing|035_.*pricing|036_.*pricing/);
+});
+
+test('parses DT One Retry-After as delta-seconds or HTTP-date with a bounded cooldown', () => {
+  const now = Date.parse('2026-11-30T10:00:00.000Z');
+  assert.equal(retryAfterSeconds('30', now), 30);
+  assert.equal(retryAfterSeconds(new Date(now + 45000).toUTCString(), now), 45);
+  assert.equal(retryAfterSeconds('invalid', now), 60);
+  assert.equal(retryAfterSeconds('2', now), 5);
+  assert.equal(retryAfterSeconds('7200', now), 3600);
 });
