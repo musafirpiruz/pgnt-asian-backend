@@ -97,7 +97,7 @@ test('rejects any attempt to change the fixed €0.49 project fee', () => {
           stripeFixedFeeCents: 25,
         }
       ),
-      /fixed PGNT project fee of €0\\.49/
+      /fixed PGNT project fee of €0.49/
     );
   }
 });
