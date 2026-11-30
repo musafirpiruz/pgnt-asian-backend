@@ -53,6 +53,6 @@ test('migration normalizes supported-country settings and adds a database constr
 test('fee migration changes only pricing_settings rows and its fee constraint', () => {
   const sql = migration.replace(/--.*$/gm, '');
   const targets = [...sql.matchAll(/\b(?:UPDATE|ALTER TABLE)\s+([a-z_]+)/gi)].map(match => match[1]);
-  assert.deepEqual(targets, ['pricing_settings', 'pricing_settings']);
+  assert.deepEqual(targets, ['pricing_settings', 'pricing_settings', 'pricing_settings']);
   assert.doesNotMatch(sql, /\b(?:INSERT INTO|DELETE FROM|TRUNCATE)\b/i);
 });
