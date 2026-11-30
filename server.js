@@ -4925,8 +4925,11 @@ app.post('/api/admin/catalog/:productId/refresh-prices', express.json(), require
     const providerAmount = Number(providerProduct.destination?.amount ?? providerProduct.benefits?.[0]?.amount?.base);
     const retailEur = Number(providerProduct.prices?.retail?.amount);
     const wholesaleEur = Number(providerProduct.prices?.wholesale?.amount);
+    const retailPriceCurrency = String(providerProduct.prices?.retail?.unit || '').trim().toUpperCase();
+    const wholesalePriceCurrency = String(providerProduct.prices?.wholesale?.unit || '').trim().toUpperCase();
     if (!providerCountry || !providerOperator || !Number.isFinite(providerAmount) || providerAmount <= 0 ||
-        !/^[A-Z]{3}$/.test(providerCurrency) || !Number.isFinite(retailEur) || retailEur <= 0 ||
+        !/^[A-Z]{3}$/.test(providerCurrency) || retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
+        !Number.isFinite(retailEur) || retailEur <= 0 ||
         !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
       await client.query('ROLLBACK');
       return res.status(422).json({
@@ -5109,9 +5112,12 @@ app.post('/api/admin/catalog/:productId/import', requireAdmin, async (req, res) 
     const amountValue = rawAmount && typeof rawAmount === 'object' ? NaN : Number(rawAmount);
     const retailEur = Number(providerProduct.prices?.retail?.amount);
     const wholesaleEur = Number(providerProduct.prices?.wholesale?.amount);
+    const retailPriceCurrency = String(providerProduct.prices?.retail?.unit || '').trim().toUpperCase();
+    const wholesalePriceCurrency = String(providerProduct.prices?.wholesale?.unit || '').trim().toUpperCase();
     if (!country || !operator || !Number.isSafeInteger(amountValue) || amountValue <= 0 ||
-        !/^[A-Z]{3}$/.test(currency) || !Number.isFinite(retailEur) || retailEur <= 0 ||
-        !Number.isFinite(wholesaleEur) || wholesaleEur <= 0) {
+        !/^[A-Z]{3}$/.test(currency) || retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
+        !Number.isFinite(retailEur) || retailEur <= 0 ||
+        !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
       return res.status(422).json({ imported: false, error: 'Provider product is missing a supported country, denomination, currency, retail price, or wholesale price.', productId });
     }
     if (currency !== countryCurrency(country)) {
@@ -5292,7 +5298,10 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       const amount = amountValue && typeof amountValue === 'object' ? NaN : Number(amountValue);
       const retailEur = Number(item?.prices?.retail?.amount);
       const wholesaleEur = Number(item?.prices?.wholesale?.amount);
+      const retailPriceCurrency = String(item?.prices?.retail?.unit || '').trim().toUpperCase();
+      const wholesalePriceCurrency = String(item?.prices?.wholesale?.unit || '').trim().toUpperCase();
       if (!operator || currency !== countryCurrency(country) || !Number.isSafeInteger(amount) || amount <= 0 ||
+          retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
           !Number.isFinite(retailEur) || retailEur <= 0 ||
           !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
         rejected.push({ productId: String(item.id), reason: 'Missing or invalid operator, fixed denomination, country currency, retail EUR price, or wholesale EUR price.' });
@@ -6450,13 +6459,6 @@ app.put('/api/admin/pricing/:country', requireAdmin, async (req, res) => {
   const bonusPercent = Number(body.bonusPercent);
   const stripeFeePercent = Number(body.stripeFeePercent);
   const stripeFixedFeeCents = Number(body.stripeFixedFeeCents);
-
-  if (feeCents !== PROJECT_APP_FEE_EUR_CENTS) {
-    return res.status(400).json({
-      error: 'The PGNT project fee is fixed at €0.49 (49 EUR cents) in every supported country.',
-      requiredFeeEurCents: PROJECT_APP_FEE_EUR_CENTS,
-    });
-  }
 
   if (!Number.isFinite(localCurrencyPerEur) || localCurrencyPerEur <= 0 || localCurrencyPerEur > 1000000) {
     return res.status(400).json({ error: 'localCurrencyPerEur must be a positive number no greater than 1000000.' });
