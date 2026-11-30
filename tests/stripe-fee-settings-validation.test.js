@@ -22,6 +22,7 @@ const calculateFinalPrice = vm.runInNewContext('(' + server.slice(start, end) + 
     return value;
   },
   formatEuro(cents) { return '€' + (cents / 100).toFixed(2); },
+  PROJECT_APP_FEE_EUR_CENTS: 49,
 });
 
 const product = { wholesalePriceCents: 189 };
