@@ -14,6 +14,19 @@ const COUNTRY_CODES = Object.freeze(['AF', 'PK', 'IN', 'BD']);
 const DTONE_COUNTRY_CODE_MAP = Object.freeze({ AFG: 'AF', PAK: 'PK', IND: 'IN', BGD: 'BD' });
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+function retryAfterSeconds(value, now = Date.now()) {
+  const header = String(value || '').trim();
+  let seconds;
+  if (/^\\d+$/.test(header)) {
+    seconds = Number(header);
+  } else {
+    const retryAt = Date.parse(header);
+    seconds = Number.isFinite(retryAt) ? Math.ceil((retryAt - now) / 1000) : 60;
+  }
+  if (!Number.isFinite(seconds)) seconds = 60;
+  return Math.max(5, Math.min(3600, Math.ceil(seconds)));
+}
+
 function validRunId(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''));
 }
@@ -219,8 +232,7 @@ function registerDtOneMasterWorkbookRoutes({
             );
           } else if (response.status === 429) {
             const retryHeader = response.headers.get('retry-after');
-            let retrySeconds = /^\d+$/.test(String(retryHeader || '')) ? Number(retryHeader) : 60;
-            retrySeconds = Math.max(5, Math.min(3600, retrySeconds));
+            const retrySeconds = retryAfterSeconds(retryHeader);
             await pool.query(
               "UPDATE dtone_master_reconciliation_items SET status = 'pending', " +
               "provider_http_status = 429, last_error_code = 'HTTP_429', checked_at = NOW() " +
@@ -503,4 +515,4 @@ function registerDtOneMasterWorkbookRoutes({
   setTimeout(startWorker, 2000).unref?.();
 }
 
-module.exports = { registerDtOneMasterWorkbookRoutes };
+module.exports = { registerDtOneMasterWorkbookRoutes, retryAfterSeconds };
