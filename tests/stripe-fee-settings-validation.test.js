@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 const start = server.indexOf('function calculateFinalPrice(product, pricing) {');
-const end = server.indexOf('// Get a quote using server-side product and pricing data.', start);
+const end = server.indexOf('\n\n// Get a quote using server-side product and pricing data.', start);
 assert.notEqual(start, -1);
 assert.ok(end > start);
 
@@ -22,10 +22,9 @@ const calculateFinalPrice = vm.runInNewContext('(' + server.slice(start, end) + 
     return value;
   },
   formatEuro(cents) { return '€' + (cents / 100).toFixed(2); },
-  PROJECT_APP_FEE_EUR_CENTS: 49,
 });
 
-const product = { wholesalePriceCents: 189 };
+const product = { priceCents: 268, wholesalePriceCents: 189 };
 const validPricing = {
   feeCents: 49, bonusPercent: 0,
   stripeFeePercent: 1.5, stripeFixedFeeCents: 25,
@@ -49,7 +48,7 @@ test('rejects missing, negative, fractional, or non-finite Stripe fixed fees', (
   }
 });
 
-test('keeps the current ATOMA quote unchanged for valid Stripe fee settings', () => {
+test('keeps the DT One retail charge unchanged for valid Stripe fee settings', () => {
   const quote = calculateFinalPrice(product, validPricing);
   assert.equal(quote.finalPriceCents, 268);
   assert.equal(quote.estimatedStripeFeeCents, 30);
