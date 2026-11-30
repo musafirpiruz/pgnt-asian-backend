@@ -804,6 +804,7 @@ async function getProduct(client, productId, requestedCountry = null, operator =
   };
 }
 
+// Calculate the final customer price.
 // Operator-specific fee overrides are intentionally disabled.
 // They previously replaced the country app fee, which could reduce the
 // project's retained fee below €0.49. All quotes and checkouts use the same
@@ -856,7 +857,7 @@ function calculateFinalPrice(product, pricing) {
 
   // Gross up the customer charge so that the estimated Stripe percentage
   // and fixed fee are covered while preserving the configured app fee.
-  const targetNetCents = basePriceCents + PROJECT_APP_FEE_EUR_CENTS;
+  const targetNetCents = basePriceCents + feeCents;
   const stripeRate = stripeFeePercent / 100;
   // Start with the algebraic gross-up, then correct for Stripe's
   // percentage-fee rounding. The rounded Stripe fee must never reduce
