@@ -148,6 +148,9 @@ const PAYMENT_CURRENCY = 'eur';
 // Example: 164 cents = €1.64.
 const EUR_CURRENCY = 'EUR';
 
+// The project app fee is a fixed business rule across all supported countries.
+const PROJECT_APP_FEE_EUR_CENTS = 49;
+
 // Basic CORS configuration.
 // Set CORS_ORIGIN in Render to your trusted app/web origins.
 const configuredCorsOrigins = (
@@ -619,10 +622,14 @@ async function getPricingSettings(client, country) {
     );
   }
 
-  const feeCents = requireNonNegativeInteger(
+  const storedFeeCents = requireNonNegativeInteger(
     settings.fee_eur_cents,
     'fee in EUR cents'
   );
+  if (storedFeeCents !== PROJECT_APP_FEE_EUR_CENTS) {
+    throw new Error('Pricing settings must use the fixed PGNT project fee of €0.49.');
+  }
+  const feeCents = PROJECT_APP_FEE_EUR_CENTS;
 
   const localCurrencyPerEur = Number(settings.local_currency_per_eur);
   if (!Number.isFinite(localCurrencyPerEur) || localCurrencyPerEur <= 0) {
@@ -797,24 +804,12 @@ async function getProduct(client, productId, requestedCountry = null, operator =
   };
 }
 
-// Calculate the final customer price.
-// The price and fee are both in EUR cents.
-// Optional operator fee overrides replace, rather than stack on, the country app fee.
-async function resolveProductPricing(client, country, operator, product, pricing) {
-  const name = String(operator || product?.name || '').trim();
-  if (!name) return pricing;
-  const result = await client.query(
-    `SELECT fee_eur_cents, fee_percent, active FROM operator_pricing_settings
-     WHERE country = $1 AND LOWER(operator) = LOWER($2) LIMIT 1`,
-    [normalizeCountry(country), name]
-  );
-  if (result.rowCount !== 1 || result.rows[0].active !== true) return pricing;
-  const fixed = requireNonNegativeInteger(result.rows[0].fee_eur_cents, 'operator fixed fee');
-  const percent = Number(result.rows[0].fee_percent);
-  if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('Invalid operator fee percentage.');
-  const wholesale = requirePositiveInteger(product.wholesalePriceCents, 'DT One wholesale price in EUR cents');
-  return { ...pricing, feeCents: fixed + Math.ceil(wholesale * percent / 100), operatorFeeCents: fixed,
-    operatorFeePercent: percent, operatorPricingApplied: true };
+// Operator-specific fee overrides are intentionally disabled.
+// They previously replaced the country app fee, which could reduce the
+// project's retained fee below €0.49. All quotes and checkouts use the same
+// fixed project fee; no hidden operator surcharge is added.
+async function resolveProductPricing(_client, _country, _operator, _product, pricing) {
+  return { ...pricing, feeCents: PROJECT_APP_FEE_EUR_CENTS, operatorPricingApplied: false };
 }
 
 function calculateFinalPrice(product, pricing) {
@@ -829,6 +824,9 @@ function calculateFinalPrice(product, pricing) {
     pricing.feeCents,
     'fee'
   );
+  if (feeCents !== PROJECT_APP_FEE_EUR_CENTS) {
+    throw new Error('Customer pricing must retain the fixed PGNT project fee of €0.49.');
+  }
 
   const bonusPercent = Number(
     pricing.bonusPercent
@@ -858,7 +856,7 @@ function calculateFinalPrice(product, pricing) {
 
   // Gross up the customer charge so that the estimated Stripe percentage
   // and fixed fee are covered while preserving the configured app fee.
-  const targetNetCents = basePriceCents + feeCents;
+  const targetNetCents = basePriceCents + PROJECT_APP_FEE_EUR_CENTS;
   const stripeRate = stripeFeePercent / 100;
   // Start with the algebraic gross-up, then correct for Stripe's
   // percentage-fee rounding. The rounded Stripe fee must never reduce
@@ -5428,7 +5426,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         const customerPrices = productPricePreviews.map((product) => product.estimatedCustomerPriceCents);
         pricingPreview = {
           paymentCurrency: 'EUR',
-          appFeeEur: Number((pricing.feeCents / 100).toFixed(2)),
+          appFeeEur: Number((PROJECT_APP_FEE_EUR_CENTS / 100).toFixed(2)),
           stripeFeePercent: pricing.stripeFeePercent,
           stripeFixedFeeEur: Number((pricing.stripeFixedFeeCents / 100).toFixed(2)),
           estimatedCustomerPriceMinCents: customerPrices.length ? Math.min(...customerPrices) : null,
@@ -6258,7 +6256,7 @@ app.get('/api/admin/catalog/:productId/pricing', requireAdmin, async (req, res) 
             wholesalePriceCents: Number(product.wholesale_price_eur_cents),
           },
           {
-            feeCents: Number(pricing.fee_eur_cents),
+            feeCents: PROJECT_APP_FEE_EUR_CENTS,
             bonusPercent: Number(pricing.bonus_percent),
             stripeFeePercent: Number(pricing.stripe_fee_percent),
             stripeFixedFeeCents: Number(pricing.stripe_fixed_fee_cents),
@@ -6299,7 +6297,7 @@ app.get('/api/admin/catalog/:productId/pricing', requireAdmin, async (req, res) 
       pricingSettingsConfigured: pricing !== null && pricing.active === true,
       pricingValuesValid: pricing !== null &&
         Number.isSafeInteger(Number(pricing.fee_eur_cents)) &&
-        Number(pricing.fee_eur_cents) >= 0 &&
+        Number(pricing.fee_eur_cents) === PROJECT_APP_FEE_EUR_CENTS &&
         Number.isFinite(Number(pricing.bonus_percent)) &&
         Number(pricing.bonus_percent) >= 0 &&
         Number.isFinite(Number(pricing.stripe_fee_percent)) &&
@@ -6381,7 +6379,9 @@ app.get('/api/admin/operator-pricing', requireAdmin, async (req, res) => {
     const operators = [...names.values()].sort((a, b) => a.localeCompare(b)).map(operator =>
       saved.get(operator.toLowerCase()) || { country, operator, fee_eur_cents: 0, fee_percent: 0, active: false, updated_at: null });
     return res.json({ paymentCurrency: 'EUR', country, operators,
-      note: 'Includes known operators and operators found in the catalog. An active operator fee replaces the country-wide app fee; otherwise country settings apply.' });
+      operatorOverridesEnabled: false,
+      projectFeeEurCents: PROJECT_APP_FEE_EUR_CENTS,
+      note: 'Operator-specific fee overrides are disabled. The fixed €0.49 PGNT project fee applies uniformly to every supported country and operator; saved legacy operator settings are ignored.' });
   } catch (error) {
     console.error('Admin operator pricing query failed:', error.message);
     return res.status(500).json({ error: 'Could not load operator pricing settings.' });
@@ -6389,36 +6389,17 @@ app.get('/api/admin/operator-pricing', requireAdmin, async (req, res) => {
 });
 
 app.put('/api/admin/operator-pricing/:country/:operator', requireAdmin, async (req, res) => {
-  if (!pool) return res.status(503).json({ error: 'Database is not configured.' });
   const country = normalizeCountry(req.params.country);
   const requested = String(req.params.operator || '').trim();
   if (!isValidCountry(country) || !requested || requested.length > 120) {
     return res.status(400).json({ error: 'Unsupported country or operator.' });
   }
-  const body = req.body || {}, feeCents = Number(body.feeEurCents), feePercent = Number(body.feePercent);
-  if (!Number.isSafeInteger(feeCents) || feeCents < 0 || feeCents > 100000) return res.status(400).json({ error: 'feeEurCents must be an integer from 0 to 100000.' });
-  if (!Number.isFinite(feePercent) || feePercent < 0 || feePercent > 100) return res.status(400).json({ error: 'feePercent must be between 0 and 100.' });
-  if (typeof body.active !== 'boolean') return res.status(400).json({ error: 'active must be true or false.' });
-  try {
-    const known = await pool.query(`SELECT operator FROM product_catalog
-      WHERE country = $1 AND LOWER(BTRIM(operator)) = LOWER($2) LIMIT 1`, [country, requested]);
-    const seeded = (SUPPORTED_OPERATOR_PRICING[country] || []).find(name => name.toLowerCase() === requested.toLowerCase());
-    const savedExisting = await pool.query(`SELECT operator FROM operator_pricing_settings
-      WHERE country = $1 AND LOWER(operator) = LOWER($2) LIMIT 1`, [country, requested]);
-    const operator = String(known.rows[0]?.operator || savedExisting.rows[0]?.operator || seeded || '').trim();
-    if (!operator) return res.status(400).json({ error: 'This operator is not known for the selected country. Import or map a verified catalog product first.' });
-    const result = await pool.query(`INSERT INTO operator_pricing_settings
-      (country, operator, fee_eur_cents, fee_percent, active, updated_at) VALUES ($1,$2,$3,$4,$5,NOW())
-      ON CONFLICT (country, operator) DO UPDATE SET fee_eur_cents=EXCLUDED.fee_eur_cents,
-      fee_percent=EXCLUDED.fee_percent, active=EXCLUDED.active, updated_at=NOW()
-      RETURNING country, operator, fee_eur_cents, fee_percent, active, updated_at`,
-      [country, operator, feeCents, feePercent, body.active]);
-    return res.json({ paymentCurrency: 'EUR', operatorPricing: result.rows[0],
-      note: 'Applies to new quotes and checkouts only; existing transactions are unchanged.' });
-  } catch (error) {
-    console.error('Admin operator pricing update failed:', error.message);
-    return res.status(500).json({ error: 'Could not save operator pricing settings.' });
-  }
+  return res.status(409).json({
+    error: 'Operator-specific fee overrides are disabled. The PGNT project fee is fixed at €0.49 for every supported country and operator.',
+    projectFeeEurCents: PROJECT_APP_FEE_EUR_CENTS,
+    readOnly: true,
+    databaseChanged: false,
+  });
 });
 
 app.get('/api/admin/pricing', requireAdmin, async (req, res) => {
@@ -6446,6 +6427,8 @@ app.get('/api/admin/pricing', requireAdmin, async (req, res) => {
     return res.json({
       paymentCurrency: 'EUR',
       pricing: result.rows,
+      projectFeeEurCents: PROJECT_APP_FEE_EUR_CENTS,
+      projectFeePolicy: 'Fixed €0.49 per successful top-up in every supported country.',
       stripeFeeNote: 'Stripe fee is an estimate; actual fees vary by card and payment method.',
     });
   } catch (error) {
@@ -6489,13 +6472,10 @@ app.put('/api/admin/pricing/:country', requireAdmin, async (req, res) => {
   const stripeFeePercent = Number(body.stripeFeePercent);
   const stripeFixedFeeCents = Number(body.stripeFixedFeeCents);
 
-  if (
-    !Number.isSafeInteger(feeCents) ||
-    feeCents < 0 ||
-    feeCents > 100000
-  ) {
+  if (feeCents !== PROJECT_APP_FEE_EUR_CENTS) {
     return res.status(400).json({
-      error: 'feeEurCents must be an integer from 0 to 100000.',
+      error: 'The PGNT project fee is fixed at €0.49 (49 EUR cents) in every supported country.',
+      requiredFeeEurCents: PROJECT_APP_FEE_EUR_CENTS,
     });
   }
 
