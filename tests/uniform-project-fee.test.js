@@ -19,7 +19,7 @@ test('country pricing uses the saved country-specific PGNT fee without forcing �
   assert.doesNotMatch(reader, /PROJECT_APP_FEE_EUR_CENTS|fixed PGNT project fee/);
 });
 
-test('operator fee settings remain configurable and are applied inside DT One retail margin', () => {
+test('operator fee settings remain configurable and are included in cost-plus customer pricing', () => {
   assert.match(server, /async function resolveProductPricing\(client, country, operator, product, pricing\)/);
   assert.match(server, /operator_pricing_settings/);
   assert.match(server, /feeCents: fixed \+ Math\.ceil\(wholesale \* percent \/ 100\)/);
@@ -37,11 +37,11 @@ test('admin country pricing no longer rejects values other than 49 cents', () =>
 });
 
 
-test('quote and checkout return a conflict instead of charging above DT One retail', () => {
+test('quote and checkout fail closed when a safe cost-plus price cannot be calculated', () => {
   assert.match(server, /function isRetailPricingUnavailableError\(error\)/);
   assert.match(server, /statusCode: 409/);
-  assert.match(server, /code: 'DTONE_RETAIL_MARGIN_INSUFFICIENT'/);
-  assert.match(server, /This product is not eligible for checkout at the current DT One Retail price/);
+  assert.match(server, /code: 'COST_PLUS_PRICING_UNAVAILABLE'/);
+  assert.match(server, /This product cannot be safely priced from the verified DT One Wholesale and configured fees/);
 });
 
 test('unapproved fixed-fee migration 038 is not registered or retained', () => {
@@ -57,8 +57,8 @@ test('provider import and refresh routes require exact EUR cent amounts and EUR 
   assert.ok((server.match(/wholesalePriceCurrency !== 'EUR'/g) || []).length >= 3);
 });
 
-test('admin explains exact DT One retail pricing and fail-closed margin policy', () => {
-  assert.match(admin, /DT One له Retail نرخ سره برابر/);
-  assert.match(admin, /Checkout لپاره نه منل کېږي/);
+test('admin explains cost-plus customer pricing and keeps retail as a reference', () => {
+  assert.match(admin, /DT One عمده نرخ/);
+  assert.match(admin, /Stripe فیس/);
   assert.doesNotMatch(admin, /ثابت €0\.49 دی/);
 });
