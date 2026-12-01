@@ -22,8 +22,9 @@ test('country pricing uses the saved country-specific PGNT fee without forcing â
 test('operator fee settings remain configurable and are applied inside DT One retail margin', () => {
   assert.match(server, /async function resolveProductPricing\(client, country, operator, product, pricing\)/);
   assert.match(server, /operator_pricing_settings/);
-  assert.match(server, /feeCents: pricing\.feeCents \+ fixed/);
+  assert.match(server, /feeCents: fixed \+ Math\.ceil\(wholesale \* percent \/ 100\)/);
   assert.match(server, /remainingProjectMarginCents/);
+  assert.match(server, /app.put\('\/api\/admin\/operator-pricing\/:country\/:operator'/);
 });
 
 test('admin country pricing no longer rejects values other than 49 cents', () => {
