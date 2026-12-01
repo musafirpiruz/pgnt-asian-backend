@@ -42,7 +42,7 @@ test('internet quote and checkout resolve the exact mapped catalog product ID', 
   const quote = section(server, "app.get('/api/pricing/quote'", '// =====================================================\n// PART 4/8');
   const checkout = section(server, "app.post('/api/payments/checkout'", "app.post('/api/admin/stripe-dtone/sandbox-checkout'");
   assert.match(quote, /catalogProductId/);
-  assert.match(quote, /options\.catalogProductId/);
+  assert.match(quote, /allowInactive: true, operatorKey: operatorKey \\|\\| null, catalogProductId/);
   assert.match(checkout, /catalogProductId: input\.productId/);
   assert.match(server, /AND \(\$3::bigint IS NULL OR p\.id = \$3::bigint\)/);
   assert.match(server, /AND p\.amount = \$4/);
