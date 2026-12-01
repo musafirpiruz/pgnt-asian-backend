@@ -1401,6 +1401,12 @@ class _PgntHomePageState extends State<PgntHomePage> {
   List<MobileOperator> _registryOperators = const [];
   String? _registryOperatorsCountry;
   int _registryOperatorsRequestGeneration = 0;
+  String selectedServiceCategory = 'AIRTIME';
+  int _internetProductsRequestGeneration = 0;
+  List<Map<String, dynamic>> internetProducts = [];
+  Map<String, dynamic>? selectedInternetProduct;
+  bool isLoadingInternetProducts = false;
+  String? internetProductsError;
   int selectedAmount = 100;
   int selectedTab = 0;
   bool isLoading = false;
@@ -1775,6 +1781,13 @@ class _PgntHomePageState extends State<PgntHomePage> {
 
     final countryCode = selectedCountry.code;
     final amount = selectedAmount;
+    final catalogProductId = selectedServiceCategory == 'INTERNET'
+        ? selectedInternetProduct?['catalogProductId']?.toString()
+        : null;
+    if (selectedServiceCategory == 'INTERNET' && catalogProductId == null) {
+      if (mounted) setState(() { priceQuote = null; priceQuoteError = null; });
+      return;
+    }
     setState(() { isQuoteLoading = true; priceQuoteError = null; });
 
     try {
@@ -1785,6 +1798,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
           'amount': '$amount',
           if (operator.operatorKey != null && operator.operatorKey!.isNotEmpty)
             'operatorKey': operator.operatorKey!,
+          if (catalogProductId != null) 'catalogProductId': catalogProductId,
         },
       );
 
@@ -1817,6 +1831,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
       if (!mounted ||
           countryCode != selectedCountry.code ||
           amount != selectedAmount ||
+          catalogProductId != (selectedServiceCategory == 'INTERNET' ? selectedInternetProduct?['catalogProductId']?.toString() : null) ||
           operator.operatorKey != selectedOperator?.operatorKey || operator.name != selectedOperator?.name) {
         return;
       }
@@ -1829,6 +1844,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
       if (!mounted ||
           countryCode != selectedCountry.code ||
           amount != selectedAmount ||
+          catalogProductId != (selectedServiceCategory == 'INTERNET' ? selectedInternetProduct?['catalogProductId']?.toString() : null) ||
           operator.operatorKey != selectedOperator?.operatorKey || operator.name != selectedOperator?.name) {
         return;
       }
@@ -1862,6 +1878,101 @@ class _PgntHomePageState extends State<PgntHomePage> {
     }
   }
 
+  Future<void> loadInternetProducts() async {
+    final operator = selectedOperator;
+    final countryCode = selectedCountry.code;
+    final operatorKey = operator?.operatorKey;
+    final generation = ++_internetProductsRequestGeneration;
+    if (operator == null || operatorKey == null || operatorKey.isEmpty) {
+      if (mounted) {
+        setState(() {
+          internetProducts = [];
+          selectedInternetProduct = null;
+          internetProductsError = 'د دې شبکې لپاره تایید شوی انټرنېټي کتالوګ لا نه دی چمتو.';
+        });
+      }
+      return;
+    }
+    setState(() {
+      isLoadingInternetProducts = true;
+      internetProductsError = null;
+      internetProducts = [];
+      selectedInternetProduct = null;
+      priceQuote = null;
+      priceQuoteError = null;
+    });
+    try {
+      final uri = Uri.parse(
+        '$backendBaseUrl/api/countries/$countryCode/operators/$operatorKey/products',
+      ).replace(queryParameters: {'category': 'INTERNET'});
+      final response = await http.get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 30));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode != 200 || decoded is! Map || decoded['products'] is! List) {
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw Exception(message?.isNotEmpty == true ? message! : 'د انټرنېټ بستې ترلاسه نه شوې.');
+      }
+      final parsed = (decoded['products'] as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .where((item) => item['catalogProductId'] is num &&
+              item['dtoneProductId'] != null &&
+              item['destinationAmount'] is num)
+          .toList();
+      if (!mounted || generation != _internetProductsRequestGeneration ||
+          countryCode != selectedCountry.code || operatorKey != selectedOperator?.operatorKey ||
+          selectedServiceCategory != 'INTERNET') return;
+      setState(() {
+        internetProducts = parsed;
+        internetProductsError = parsed.isEmpty ? 'د دې شبکې لپاره اوس تایید شوې انټرنېټي بستې نشته.' : null;
+      });
+    } catch (error) {
+      if (!mounted || generation != _internetProductsRequestGeneration) return;
+      setState(() {
+        internetProducts = [];
+        internetProductsError = error.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      if (mounted && generation == _internetProductsRequestGeneration) {
+        setState(() => isLoadingInternetProducts = false);
+      }
+    }
+  }
+
+  void selectInternetProduct(Map<String, dynamic> product) {
+    final amount = (product['destinationAmount'] as num).toInt();
+    setState(() {
+      selectedInternetProduct = product;
+      selectedAmount = amount;
+      customAmountController.text = '$amount';
+      priceQuote = null;
+      priceQuoteError = null;
+    });
+    loadPriceQuote();
+  }
+
+  String _internetBenefitSummary(Map<String, dynamic> product) {
+    final benefits = product['benefits'];
+    if (benefits is! List) return '';
+    final parts = <String>[];
+    for (final raw in benefits.whereType<Map>()) {
+      final benefit = Map<String, dynamic>.from(raw);
+      final type = (benefit['type'] ?? '').toString().toUpperCase();
+      final amount = benefit['amount'];
+      final unit = (benefit['unit'] ??
+              (amount is Map ? amount['unit'] : null) ??
+              '')
+          .toString();
+      final value = amount is Map
+          ? (amount['base'] ?? amount['value'] ?? amount['min'] ?? '').toString()
+          : (amount ?? '').toString();
+      if (type == 'DATA' && value.isNotEmpty) parts.add('$value $unit'.trim());
+      final expiry = benefit['expiry'] ?? benefit['validity'] ?? benefit['validity_period'];
+      if (expiry != null) parts.add('Validity: $expiry');
+    }
+    return parts.join(' • ');
+  }
+
   void selectCountry(AppCountry? country) {
     if (country == null) return;
     final defaultAmount = (rechargeAmounts[country.currency] ?? const [100, 250, 500]).first;
@@ -1869,6 +1980,10 @@ class _PgntHomePageState extends State<PgntHomePage> {
     setState(() {
       selectedCountry = country;
       selectedOperator = null;
+      selectedServiceCategory = 'AIRTIME';
+      internetProducts = [];
+      selectedInternetProduct = null;
+      internetProductsError = null;
       selectedAmount = defaultAmount;
       phoneController.clear();
       customAmountController.text = '$defaultAmount';
@@ -1994,14 +2109,22 @@ class _PgntHomePageState extends State<PgntHomePage> {
           _buildStepHeader(1, t('selectCountry')),
           buildCountrySelector(),
           const SizedBox(height: 18),
-          _buildStepHeader(2, t('phone')),
+          _buildStepHeader(2, 'Service / خدمت'),
+          buildServiceSelector(),
+          const SizedBox(height: 18),
+          _buildStepHeader(3, t('phone')),
           buildPhoneField(),
           const SizedBox(height: 18),
-          _buildStepHeader(3, t('selectOperator')),
+          _buildStepHeader(4, t('selectOperator')),
           buildOperatorSelector(),
           const SizedBox(height: 18),
-          _buildStepHeader(4, t('amount')),
-          buildCustomAmountField(),
+          if (selectedServiceCategory == 'AIRTIME') ...[
+            _buildStepHeader(5, t('amount')),
+            buildCustomAmountField(),
+          ] else ...[
+            _buildStepHeader(5, 'Data / Internet Bundles'),
+            buildInternetProductSelector(),
+          ],
           const SizedBox(height: 14),
           buildPriceCard(),
           const SizedBox(height: 18),
@@ -2229,8 +2352,13 @@ class _PgntHomePageState extends State<PgntHomePage> {
                   selectedOperator = item;
                   priceQuote = null;
                   priceQuoteError = null;
+                  selectedInternetProduct = null;
                 });
-                loadPriceQuote();
+                if (selectedServiceCategory == 'INTERNET') {
+                  loadInternetProducts();
+                } else {
+                  loadPriceQuote();
+                }
               },
               child: Container(
                 width: cardWidth,
@@ -2299,6 +2427,86 @@ class _PgntHomePageState extends State<PgntHomePage> {
     );
   }
 
+  Widget buildServiceSelector() {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      children: [
+        ChoiceChip(
+          label: const Text('Airtime / عادي چارج'),
+          selected: selectedServiceCategory == 'AIRTIME',
+          selectedColor: const Color(0xFFFFF1F0),
+          onSelected: (_) {
+            setState(() {
+              selectedServiceCategory = 'AIRTIME';
+              selectedInternetProduct = null;
+              internetProducts = [];
+              priceQuote = null;
+              priceQuoteError = null;
+            });
+            loadPriceQuote();
+          },
+        ),
+        ChoiceChip(
+          label: const Text('Data / Internet Bundles'),
+          selected: selectedServiceCategory == 'INTERNET',
+          selectedColor: const Color(0xFFFFF1F0),
+          onSelected: (_) {
+            setState(() {
+              selectedServiceCategory = 'INTERNET';
+              selectedInternetProduct = null;
+              priceQuote = null;
+              priceQuoteError = null;
+            });
+            if (selectedOperator != null) loadInternetProducts();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget buildInternetProductSelector() {
+    if (selectedOperator == null) return const Text('لومړی د موبایل شبکه انتخاب کړئ.');
+    if (isLoadingInternetProducts) {
+      return const Center(child: Padding(
+        padding: EdgeInsets.all(18),
+        child: CircularProgressIndicator(),
+      ));
+    }
+    if (internetProducts.isEmpty) {
+      return Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Text(internetProductsError ?? 'د انټرنېټ بستې لا نه دي موجودې.'),
+      ));
+    }
+    return Column(
+      children: internetProducts.map((product) {
+        final selected = selectedInternetProduct?['catalogProductId'] == product['catalogProductId'];
+        final details = _internetBenefitSummary(product);
+        final price = product['retailPriceEurCents'];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            selected: selected,
+            selectedTileColor: const Color(0xFFFFF1F0),
+            leading: const Icon(Icons.wifi_rounded, color: primaryRed),
+            title: Text((product['name'] ?? 'Internet Bundle').toString()),
+            subtitle: Text([
+              if (details.isNotEmpty) details,
+              '${product['destinationAmount']} ${product['destinationCurrency']}',
+              if (price is num) 'DT One Retail €${(price / 100).toStringAsFixed(2)}',
+            ].join(' • ')),
+            trailing: Icon(
+              selected ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: selected ? primaryRed : Colors.grey,
+            ),
+            onTap: () => selectInternetProduct(product),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
   Widget buildCustomAmountField() {
     void applyAmount(String raw) {
       final value = int.tryParse(raw.trim());
@@ -2354,7 +2562,14 @@ class _PgntHomePageState extends State<PgntHomePage> {
           const Divider(height: 18),
           _reviewRow(t('selectOperator'), selectedOperator?.name ?? '—'),
           const Divider(height: 18),
-          _reviewRow(t('amount'), '$selectedAmount ${selectedCountry.currency}'),
+          _reviewRow(
+            selectedServiceCategory == 'INTERNET' ? 'Internet Bundle' : t('amount'),
+            selectedServiceCategory == 'INTERNET'
+                ? (selectedInternetProduct?['name']?.toString() ?? '—')
+                : '$selectedAmount ${selectedCountry.currency}',
+          ),
+          if (selectedServiceCategory == 'INTERNET' && selectedInternetProduct != null)
+            _reviewRow('Data / Validity', _internetBenefitSummary(selectedInternetProduct!)),
           const Divider(height: 18),
           _reviewRow(t('total'), quote?['formattedFinalPrice']?.toString() ?? t('priceNote')),
           if (quote == null)
