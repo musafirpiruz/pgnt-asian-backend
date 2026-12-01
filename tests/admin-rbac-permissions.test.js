@@ -38,6 +38,18 @@ test('owner-only finance and catalog routes remain owner-only', () => {
   assert.equal(permissionForAdminRequest({ method: 'PATCH', path: '/api/admin/products/42' }), 'owner.only');
 });
 
+test('DT One master reconciliation routes are Owner-only for every method', () => {
+  for (const [method, path] of [
+    ['POST', '/api/admin/dtone/master-reconciliation/runs'],
+    ['GET', '/api/admin/dtone/master-reconciliation/runs/123e4567-e89b-42d3-a456-426614174000'],
+    ['GET', '/api/admin/dtone/master-reconciliation/runs/123e4567-e89b-42d3-a456-426614174000/report'],
+    ['POST', '/api/admin/dtone/master-reconciliation/runs/123e4567-e89b-42d3-a456-426614174000/pause'],
+    ['POST', '/api/admin/dtone/master-reconciliation/runs/123e4567-e89b-42d3-a456-426614174000/resume'],
+  ]) {
+    assert.equal(permissionForAdminRequest({ method, path }), 'owner.only');
+  }
+});
+
 test('escalation acknowledgement and resolution remain Owner-only', () => {
   for (const path of [
     '/api/admin/support/escalations/1/acknowledge',

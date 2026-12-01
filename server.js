@@ -3186,6 +3186,19 @@ require('./support-routes')({
   requireAdmin,
 });
 
+// Existing PR #245 DT One master workbook reconciliation. This is authenticated,
+// read-only provider verification with isolated staging tables; it never imports
+// or activates customer catalog products.
+require('./dtone-master-workbook-reconciliation-routes').registerDtOneMasterWorkbookRoutes({
+  app,
+  express,
+  pool,
+  requireAdmin,
+  dtoneApiBaseUrl: DTONE_API_BASE_URL,
+  dtoneApiBaseUrlExplicit: Boolean(process.env.DTONE_API_BASE_URL),
+  getDtOneAuthHeader,
+});
+
 // Firebase Admin verifies ID tokens only. SMS delivery remains client-side
 // through Firebase Authentication and the send/verify backend routes stay disabled.
 const { createFirebaseAuthMiddleware } = require('./firebase-auth');
