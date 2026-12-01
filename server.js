@@ -1105,7 +1105,7 @@ function classifyPricingQuoteError(error) {
   if (isRetailPricingUnavailableError(error)) {
     return {
       statusCode: 409,
-      publicMessage: 'This product is not eligible for checkout at the current DT One Retail price.',
+      publicMessage: 'This DT One product has inconsistent provider pricing and cannot be quoted.',
     };
   }
   if (message === 'Product not found.') {
