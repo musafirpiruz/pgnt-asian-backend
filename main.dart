@@ -1785,7 +1785,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
     final countryCode = selectedCountry.code;
     final amount = selectedAmount;
     final catalogProductId = selectedServiceCategory == 'INTERNET'
-        ? selectedInternetProduct?['catalogProductId']?.toString()
+        ? (selectedInternetProduct == null ? null : selectedInternetProduct!['catalogProductId']?.toString())
         : null;
     if (selectedServiceCategory == 'INTERNET' && catalogProductId == null) {
       if (mounted) setState(() { priceQuote = null; priceQuoteError = null; });
@@ -2663,7 +2663,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
     final fee = quote?['formattedFee'];
     final total = quote?['formattedFinalPrice'];
     final destination = selectedServiceCategory == 'INTERNET'
-        ? selectedInternetProduct?['destinationAmount']
+        ? (selectedInternetProduct == null ? null : selectedInternetProduct!['destinationAmount'])
         : selectedAmount;
     final destinationCurrency = selectedServiceCategory == 'INTERNET'
         ? (selectedInternetProduct?['destinationCurrency'] ?? selectedCountry.currency)
