@@ -83,13 +83,11 @@ test('uses Wholesale plus the PGNT fee when Stripe fees are zero', () => {
 });
 
 test('rejects missing retail or wholesale prices and respects Stripe minimum EUR charge', () => {
-  assert.throws(() => calculateFinalPrice({ wholesalePriceCents: 189 }, pricing), /retail price/);
+  assert.throws(() => calculateFinalPrice({ wholesalePriceCents: 189 }, pricing), /retail reference price/);
   assert.throws(() => calculateFinalPrice({ priceCents: 268 }, pricing), /wholesale price/);
-  assert.throws(
-    () => calculateFinalPrice(
-      { priceCents: 49, wholesalePriceCents: 1 },
-      { feeCents: 0, bonusPercent: 0, stripeFeePercent: 0, stripeFixedFeeCents: 0 }
-    ),
-    /€0.50 minimum/
+  const minimumCharge = calculateFinalPrice(
+    { priceCents: 49, wholesalePriceCents: 1 },
+    { feeCents: 0, bonusPercent: 0, stripeFeePercent: 0, stripeFixedFeeCents: 0 }
   );
+  assert.equal(minimumCharge.finalPriceCents, 50);
 });
