@@ -33,6 +33,7 @@ test('accepts exact authoritative product match and returns EUR cents without ac
   assert.deepEqual(result.reasons, []);
   assert.equal(result.provider.wholesalePriceEurCents, 189);
   assert.equal(result.provider.retailPriceEurCents, 210);
+  assert.deepEqual(result.provider.providerBenefits, [{ type: 'CREDITS', unit: 'AFN' }]);
   assert.equal(result.activationChanged, false);
   assert.equal(result.databaseModified, false);
   assert.equal(result.transactionCreated, false);
