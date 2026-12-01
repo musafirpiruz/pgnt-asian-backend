@@ -9,13 +9,13 @@ const OPERATOR_ALIASES = Object.freeze({
 });
 
 function canonicalOperator(country, value) {
-  const label = String(value || '').trim().replace(/\\s+/g, ' ').toUpperCase();
+  const label = String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
   return OPERATOR_ALIASES[country]?.[label] || label;
 }
 
 function exactEuroCents(value) {
   const text = String(value == null ? '' : value).trim();
-  if (!/^\\d+(?:\\.\\d{1,2})?$/.test(text)) return null;
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
   const [whole, fraction = ''] = text.split('.');
   const cents = Number(whole) * 100 + Number((fraction + '00').slice(0, 2));
   return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
@@ -23,7 +23,7 @@ function exactEuroCents(value) {
 
 function numericAmount(value) {
   const text = String(value == null ? '' : value).trim();
-  if (!/^\\d+(?:\\.\\d+)?$/.test(text)) return null;
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
   const number = Number(text);
   return Number.isFinite(number) && number > 0 ? number : null;
 }
