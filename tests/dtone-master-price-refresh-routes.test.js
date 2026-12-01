@@ -15,6 +15,20 @@ test('bulk price refresh requires completed pinned 2,080-product report', () => 
   assert.match(source, /LATEST_EXPORT_SHA256/);
 });
 
+test('price refresh apply requires explicit per-product admin selection and rejects empty or duplicate lists', () => {
+  assert.match(source, /const requestedIds = req\.body\?\.productIds/);
+  assert.match(source, /requestedIds\.length < 1/);
+  assert.match(source, /new Set\(requestedIds\.map\(String\)\)\.size !== requestedIds\.length/);
+  assert.match(source, /approvalRequiredPerProduct: true/);
+});
+
+test('bulk apply updates only IDs explicitly selected by the admin', () => {
+  assert.match(source, /const selectedIds = new Set\(requestedIds\.map\(String\)\)/);
+  assert.match(source, /if \(!selectedIds\.has\(String\(candidate\.productId\)\)\) continue/);
+  assert.match(source, /approvalMode: selectedIds\.size === 1 \? 'single_product' : 'explicitly_selected_products'/);
+  assert.match(source, /approvalRequiredPerProduct: true/);
+});
+
 test('preview is read-only and apply requires explicit confirmation', () => {
   assert.match(source, /price-refresh-preview/);
   assert.match(source, /price-refresh-apply/);
