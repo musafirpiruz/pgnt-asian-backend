@@ -2160,8 +2160,6 @@ class _PgntHomePageState extends State<PgntHomePage> {
           ],
           const SizedBox(height: 14),
           buildPriceCard(),
-          const SizedBox(height: 12),
-          buildPaymentButton(),
           const SizedBox(height: 10),
           buildSecureNote(),
           const SizedBox(height: 8),
@@ -2698,6 +2696,11 @@ class _PgntHomePageState extends State<PgntHomePage> {
           ],
           if (priceQuoteError != null)
             Padding(padding: const EdgeInsets.only(top: 6), child: Text(priceQuoteError!, style: const TextStyle(color: errorRed), textAlign: TextAlign.center)),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: buildPaymentButton(),
+          ),
         ],
       ),
     );
