@@ -52,6 +52,20 @@ test('Stripe fee rounding is conservative and zero-percent Stripe pricing is sup
   assert.equal(quote.estimatedStripeFeeCents, 25);
 });
 
+test('keeps the fixed PGNT app fee at €0.49 and itemizes any operator surcharge', () => {
+  const quote = calculateFinalPrice(product, {
+    ...pricing,
+    appFeeCents: 49,
+    operatorFeeCents: 10,
+    feeCents: 59,
+  });
+  assert.equal(quote.appFeeCents, 49);
+  assert.equal(quote.operatorFeeCents, 10);
+  assert.equal(quote.feeCents, 59);
+  assert.equal(quote.formattedAppFee, '€0.49');
+  assert.equal(quote.remainingProjectMarginCents, 0);
+});
+
 test('rejects invalid provider pricing and invalid Stripe configuration', () => {
   assert.throws(() => calculateFinalPrice(
     { priceCents: 180, wholesalePriceCents: 189 }, pricing,
