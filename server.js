@@ -1057,8 +1057,21 @@ app.get('/api/payment-currencies', async (req, res) => {
 
 // Map only known product-selection outcomes to client errors.
 // Database/configuration/calculation failures are service errors, not HTTP 404.
+function isRetailPricingUnavailableError(error) {
+  const message = String(error?.message || '');
+  return message.includes('DT One Retail price') ||
+    message.includes('verified DT One retail price') ||
+    message.includes('verified DT One wholesale price');
+}
+
 function classifyPricingQuoteError(error) {
   const message = String(error?.message || '');
+  if (isRetailPricingUnavailableError(error)) {
+    return {
+      statusCode: 409,
+      publicMessage: 'This product is not eligible for checkout at the current DT One Retail price.',
+    };
+  }
   if (message === 'Product not found.') {
     return { statusCode: 404, publicMessage: 'Product not found.' };
   }
@@ -1385,6 +1398,12 @@ app.post('/api/payments/checkout', optionalCheckoutFirebaseAuth, async (req, res
     const referralClientErrors = new Set();
     if (referralClientErrors.has(error.message)) {
       return res.status(400).json({ error: error.message });
+    }
+    if (isRetailPricingUnavailableError(error)) {
+      return res.status(409).json({
+        code: 'DTONE_RETAIL_MARGIN_INSUFFICIENT',
+        error: 'This product is not eligible for checkout at the current DT One Retail price.',
+      });
     }
 
     console.error(
