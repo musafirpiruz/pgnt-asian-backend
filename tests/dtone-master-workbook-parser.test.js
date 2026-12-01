@@ -90,7 +90,8 @@ test('rejects an unsupported country and an altered country distribution', async
   assert.throws(() => parseWorkbookSheet(unsupported.getWorksheet('All_Products'), TEST_PROFILE), /Unsupported operator country/);
 
   const wrongCount = await makeWorkbook({ rows: [productRow({ 'OPERATOR COUNTRY': 'Pakistan' })] });
-  assert.throws(() => parseWorkbookSheet(wrongCount.getWorksheet('All_Products'), TEST_PROFILE), /Unexpected Pakistan product count/);
+  const countryDistributionProfile = { ...TEST_PROFILE, countryCounts: { Afghanistan: 1, Pakistan: 0 } };
+  assert.throws(() => parseWorkbookSheet(wrongCount.getWorksheet('All_Products'), countryDistributionProfile), /Unexpected Pakistan product count/);
 });
 
 test('rejects unsupported product types and invalid destination currencies', async () => {
