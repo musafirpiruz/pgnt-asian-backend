@@ -5470,6 +5470,8 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
               recipientCurrency: product.currency,
               wholesaleCostEur: Number((product.wholesaleCents / 100).toFixed(2)),
               providerRetailPriceEur: Number((product.retailCents / 100).toFixed(2)),
+              customerPriceDeltaVsRetailEur: Number(((quote.finalPriceCents - product.retailCents) / 100).toFixed(2)),
+              customerPriceAboveRetail: quote.finalPriceCents > product.retailCents,
               appFeeEur: Number((quote.feeCents / 100).toFixed(2)),
               estimatedStripeFeeEur: Number((quote.estimatedStripeFeeCents / 100).toFixed(2)),
               estimatedCustomerPriceEur: Number((quote.finalPriceCents / 100).toFixed(2)),
