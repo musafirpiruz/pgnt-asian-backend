@@ -9,11 +9,15 @@ const vm = require('node:vm');
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 
 function loadClassifier() {
-  const helper = server.match(/function isRetailPricingUnavailableError\\(error\\) \\{[\\s\\S]*?\\n\\}/);
-  const match = server.match(/function classifyPricingQuoteError\\(error\\) \\{[\\s\\S]*?\\n\\}/);
-  assert.ok(helper, 'retail pricing error helper must exist');
-  assert.ok(match, 'pricing quote error classifier must exist');
-  return vm.runInNewContext(`(() => { ${helper[0]} return (${match[0]}); })()`);
+  const helperStart = server.indexOf('function isRetailPricingUnavailableError(error) {');
+  const helperEnd = server.indexOf('\\n}', helperStart) + 2;
+  const classifierStart = server.indexOf('function classifyPricingQuoteError(error) {');
+  const classifierEnd = server.indexOf('\\n}', classifierStart) + 2;
+  assert.ok(helperStart >= 0 && helperEnd > helperStart, 'retail pricing error helper must exist');
+  assert.ok(classifierStart >= 0 && classifierEnd > classifierStart, 'pricing quote error classifier must exist');
+  const helper = server.slice(helperStart, helperEnd);
+  const classifier = server.slice(classifierStart, classifierEnd);
+  return vm.runInNewContext(`(() => { ${helper} return (${classifier}); })()`);
 }
 
 test('pricing quote returns 404 only when the requested catalog product does not exist', () => {
