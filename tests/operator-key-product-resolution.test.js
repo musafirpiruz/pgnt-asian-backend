@@ -24,7 +24,7 @@ test('checkout validation accepts a stable operator key without requiring a loca
 });
 
 test('registry product resolution uses server-side verified mapping and parameterized stable key', () => {
-  const resolver = section('async function getProduct(', '// Apply an explicitly configured operator fee on top of the country fee.');
+  const resolver = section('async function getProduct(', '// Optional operator-specific surcharge is kept separate from the country fee.');
   for (const token of [
     'country_operator_products', 'product_catalog', 'country_registry',
     'o.operator_key = $2', 'cop.verified_at IS NOT NULL',
@@ -33,6 +33,12 @@ test('registry product resolution uses server-side verified mapping and paramete
     'p.currency = c.destination_currency',
   ]) assert.ok(resolver.includes(token), 'missing secure resolver rule: ' + token);
   assert.doesNotMatch(resolver, /providerOperatorId|req\.body/);
+});
+
+test('operator-specific surcharge is added to, not substituted for, the country PGNT fee', () => {
+  const pricing = section('// Optional operator-specific surcharge is kept separate from the country fee.', '// Calculate the final customer price');
+  assert.match(pricing, /const operatorSurchargeCents = fixed \+ Math\.ceil\(wholesale \* percent \/ 100\)/);
+  assert.match(pricing, /requireNonNegativeInteger\(pricing\.feeCents, 'country PGNT fee'\) \+ operatorSurchargeCents/);
 });
 
 test('quote and checkout both pass operatorKey to the same server resolver', () => {
