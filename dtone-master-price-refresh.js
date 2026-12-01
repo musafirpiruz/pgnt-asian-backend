@@ -302,17 +302,6 @@ function registerDtOneMasterPriceRefreshRoutes({
         await client.query('ROLLBACK');
         return res.status(409).json({ error: 'No eligible products remain in this exact network/service group.' });
       }
-      await client.query(
-        `INSERT INTO dtone_network_price_approvals
-           (run_id, country_code, operator_key, service_name, subservice_name, sample_product_id, approved_product_count)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (run_id, country_code, operator_key, service_name, subservice_name)
-         DO UPDATE SET sample_product_id = EXCLUDED.sample_product_id,
-                       approved_product_count = EXCLUDED.approved_product_count,
-                       approved_at = NOW()`,
-        [req.params.runId, sample.country, groupOperator, sample.service, sample.subservice,
-          sampleProductId, groupCandidates.length]
-      );
       const applied = [];
       const skipped = { margin_blocked: preview.candidates.filter((x) =>
         x.country === sample.country && canonicalOperator(x.country, x.operator) === groupOperator &&
@@ -356,6 +345,19 @@ function registerDtOneMasterPriceRefreshRoutes({
             candidate.providerRetailCents, candidate.providerWholesaleCents, candidate.marginStatus]
         );
         applied.push(candidate.productId);
+      }
+      if (applied.length > 0) {
+        await client.query(
+          `INSERT INTO dtone_network_price_approvals
+             (run_id, country_code, operator_key, service_name, subservice_name, sample_product_id, approved_product_count)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (run_id, country_code, operator_key, service_name, subservice_name)
+           DO UPDATE SET sample_product_id = EXCLUDED.sample_product_id,
+                         approved_product_count = EXCLUDED.approved_product_count,
+                         approved_at = NOW()`,
+          [req.params.runId, sample.country, groupOperator, sample.service, sample.subservice,
+            sampleProductId, applied.length]
+        );
       }
       await client.query('COMMIT');
       return res.json({
