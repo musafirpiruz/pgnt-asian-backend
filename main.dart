@@ -2520,6 +2520,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
             leading: const Icon(Icons.wifi_rounded, color: primaryRed),
             title: Text((product['name'] ?? 'Internet Bundle').toString()),
             subtitle: Text([
+              if (product['description']?.toString().trim().isNotEmpty == true) product['description'].toString(),
               if (details.isNotEmpty) details,
               '${product['destinationAmount']} ${product['destinationCurrency']}',
               if (price is num) 'DT One Retail €${(price / 100).toStringAsFixed(2)}',
