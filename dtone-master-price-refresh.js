@@ -230,6 +230,16 @@ function registerDtOneMasterPriceRefreshRoutes({
     if (req.body?.confirmPriceRefresh !== true) {
       return res.status(400).json({ confirmationRequired: true, error: 'Explicit price refresh confirmation is required.' });
     }
+    const requestedIds = req.body?.productIds;
+    if (!Array.isArray(requestedIds) || requestedIds.length < 1 || requestedIds.length > 2080 ||
+        requestedIds.some((id) => !/^[0-9]+$/.test(String(id))) ||
+        new Set(requestedIds.map(String)).size !== requestedIds.length) {
+      return res.status(400).json({
+        error: 'Select one or more exact Product IDs for explicit admin approval.',
+        approvalRequiredPerProduct: true,
+      });
+    }
+    const selectedIds = new Set(requestedIds.map(String));
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -245,7 +255,18 @@ function registerDtOneMasterPriceRefreshRoutes({
       const preview = await buildPreview(plan, client);
       const applied = [];
       const skipped = { ...preview.counts };
+      const eligibleById = new Map(preview.candidates.map((candidate) => [String(candidate.productId), candidate]));
+      const notEligible = [...selectedIds].filter((id) => !eligibleById.has(id));
+      if (notEligible.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'One or more selected products are no longer eligible. Refresh the preview before approving.',
+          notEligibleProductIds: notEligible,
+          approvalRequiredPerProduct: true,
+        });
+      }
       for (const candidate of preview.candidates) {
+        if (!selectedIds.has(String(candidate.productId))) continue;
         if (candidate.marginStatus === 'margin_blocked' || candidate.marginStatus === 'unverified') {
           // Prices are still corrected to provider truth; the existing checkout
           // margin guard keeps these disabled products unpurchasable.
@@ -288,6 +309,9 @@ function registerDtOneMasterPriceRefreshRoutes({
         runId: req.params.runId,
         updatedProducts: applied.length,
         updatedProductIds: applied,
+        selectedForApproval: [...selectedIds],
+        approvalMode: selectedIds.size === 1 ? 'single_product' : 'explicitly_selected_products',
+        approvalRequiredPerProduct: true,
         skipped,
         pricesFrom: 'verified DT One provider detail responses in the completed read-only run',
         productActivationChanged: false,
