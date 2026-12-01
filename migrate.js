@@ -906,6 +906,7 @@ async function runMigration() {
       { version: "037_dtone_master_reconciliation_staging", file: "037_dtone_master_reconciliation_staging.sql" },
       { version: "039_dtone_provider_benefits", file: "039_dtone_provider_benefits.sql" },
       { version: "040_dtone_provider_validity", file: "040_dtone_provider_validity.sql" },
+      { version: "041_dtone_master_price_refresh_audit", file: "041_dtone_master_price_refresh_audit.sql" },
     ];
     for (const migration of canonicalCountryMigrations) {
       const applied = await client.query(
