@@ -824,6 +824,7 @@ async function resolveProductPricing(client, country, operator, product, pricing
     operatorFeeCents: fixed, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
+// Calculate the final customer price from the verified DT One Retail value.
 function calculateFinalPrice(product, pricing) {
   // DT One Retail is the customer-facing price. Never gross it up or substitute
   // Wholesale: Stripe and PGNT costs must fit inside the Retail-Wholesale margin.
