@@ -19,6 +19,7 @@ const { parseRangedProductCapability, isValidRangedDestinationAmount } = require
 const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('./catalog-auto-verification');
 const { isValidDestinationAmount } = require('./destination-amount-policy');
 const { classifyDtOneMobileProduct } = require('./dtone-mobile-product');
+const { calculateFinalPrice } = require('./pricing-calculator');
 
 const app = express();
 
@@ -832,67 +833,8 @@ async function resolveProductPricing(client, country, operator, product, pricing
     operatorFeeCents: fixed, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
-// Calculate the final customer price from the verified DT One Retail value.
-function calculateFinalPrice(product, pricing) {
-  // DT One Retail is the customer-facing price. Never gross it up or substitute
-  // Wholesale: Stripe and PGNT costs must fit inside the Retail-Wholesale margin.
-  const retailPriceCents = requirePositiveInteger(
-    product.priceCents,
-    'verified DT One retail price in EUR cents'
-  );
-  const wholesaleCostCents = requirePositiveInteger(
-    product.wholesalePriceCents,
-    'verified DT One wholesale price in EUR cents'
-  );
-  if (retailPriceCents < wholesaleCostCents) {
-    throw new Error('DT One Retail price is below the verified Wholesale cost.');
-  }
-
-  const feeCents = requireNonNegativeInteger(pricing.feeCents, 'fee');
-  const bonusPercent = Number(pricing.bonusPercent);
-  if (!Number.isFinite(bonusPercent) || bonusPercent < 0 || bonusPercent > 100) {
-    throw new Error('Invalid bonus percentage.');
-  }
-
-  const stripeFeePercent = Number(pricing.stripeFeePercent);
-  if (!Number.isFinite(stripeFeePercent) || stripeFeePercent < 0 || stripeFeePercent >= 100) {
-    throw new Error('Invalid Stripe fee percentage.');
-  }
-  const stripeFixedFeeCents = requireNonNegativeInteger(
-    pricing.stripeFixedFeeCents,
-    'Stripe fixed fee'
-  );
-
-  const estimatedStripeFeeCents =
-    Math.ceil(retailPriceCents * stripeFeePercent / 100) + stripeFixedFeeCents;
-  const netAfterWholesaleAndStripeCents =
-    retailPriceCents - wholesaleCostCents - estimatedStripeFeeCents;
-  if (retailPriceCents < 50) {
-    throw new Error('DT One Retail price is below Stripe’s €0.50 minimum EUR charge.');
-  }
-  if (netAfterWholesaleAndStripeCents < feeCents) {
-    throw new Error('DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.');
-  }
-
-  return {
-    currency: 'EUR',
-    basePriceCents: retailPriceCents,
-    retailPriceCents,
-    wholesaleCostCents,
-    feeCents,
-    estimatedStripeFeeCents,
-    netAfterWholesaleAndStripeCents,
-    remainingProjectMarginCents: netAfterWholesaleAndStripeCents - feeCents,
-    stripeFeePercent,
-    stripeFixedFeeCents,
-    finalPriceCents: retailPriceCents,
-    bonusPercent,
-    formattedBasePrice: formatEuro(retailPriceCents),
-    formattedFee: formatEuro(feeCents),
-    formattedFinalPrice: formatEuro(retailPriceCents),
-  };
-}
-
+// Customer charge is calculated from DT One Wholesale + PGNT fee + Stripe fee.
+// DT One Retail remains a reference/validation value, not the customer charge.
 // Get a quote using server-side product and pricing data.
 // Never accept the final price from the mobile app.
 async function getProductQuote(productId, country) {
