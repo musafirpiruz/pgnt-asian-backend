@@ -67,3 +67,20 @@ test('network approvals and every individual price correction are auditable', ()
   assert.match(migration, /UNIQUE \(run_id, country_code, operator_key, service_name, subservice_name\)/);
   assert.match(migration, /sample_product_id/);
 });
+
+test('network approval audit records only rows actually updated after concurrency guards', () => {
+  assert.match(source, /if \(applied\.length > 0\)/);
+  assert.match(source, /sampleProductId, applied\.length/);
+  assert.ok(source.indexOf('if (applied.length > 0)') > source.indexOf('applied.push(candidate.productId)'));
+});
+
+test('admin reconciliation page retains its working read-only controls and complete script', () => {
+  assert.match(adminPage, /const byId=/);
+  assert.match(adminPage, /async function request\(/);
+  assert.match(adminPage, /byId\('pause'\)/);
+  assert.match(adminPage, /byId\('resume'\)/);
+  assert.match(adminPage, /byId\('download'\)/);
+  assert.match(adminPage, /approvalGroups=\[\]/);
+  assert.match(adminPage, /<\\/script>/);
+  assert.match(adminPage, /<\\/html>/);
+});
