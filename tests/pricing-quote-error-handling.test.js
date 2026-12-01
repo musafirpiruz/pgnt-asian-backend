@@ -10,9 +10,9 @@ const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 
 function loadClassifier() {
   const helperStart = server.indexOf('function isRetailPricingUnavailableError(error) {');
-  const helperEnd = server.indexOf('\\n}', helperStart) + 2;
+  const helperEnd = server.indexOf('\n}', helperStart) + 2;
   const classifierStart = server.indexOf('function classifyPricingQuoteError(error) {');
-  const classifierEnd = server.indexOf('\\n}', classifierStart) + 2;
+  const classifierEnd = server.indexOf('\n}', classifierStart) + 2;
   assert.ok(helperStart >= 0 && helperEnd > helperStart, 'retail pricing error helper must exist');
   assert.ok(classifierStart >= 0 && classifierEnd > classifierStart, 'pricing quote error classifier must exist');
   const helper = server.slice(helperStart, helperEnd);
