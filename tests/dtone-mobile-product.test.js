@@ -46,6 +46,16 @@ test('classifies Mobile/Data products only when DATA benefit is present', () => 
   assert.equal(result.customerCategory, 'INTERNET');
   assert.deepEqual(result.providerBenefits, [{ type: 'DATA', unit: 'GB' }]);
   assert.deepEqual(result.providerValidity, { quantity: 7, unit: 'DAY' });
+
+  // Product tags alone must never establish a data entitlement.
+  const tagOnly = classifyDtOneMobileProduct(product({
+    name: '5 GB 30 Days',
+    service: { id: 1, name: 'Mobile', subservice: { id: 13, name: 'Data' } },
+    tags: ['DATA'],
+    benefits: [{ type: 'CREDITS', unit: 'AFN' }],
+  }));
+  assert.equal(tagOnly.eligible, false);
+  assert.ok(tagOnly.reasons.includes('data_product_missing_data_benefit'));
 });
 
 test('includes a Mobile/Bundle only when the provider confirms a DATA benefit', () => {
