@@ -7,12 +7,14 @@ const path = require('node:path');
 
 const dart = fs.readFileSync(path.join(__dirname, '..', 'main.dart'), 'utf8');
 
-test('home top-up flow presents five numbered steps and custom amount control', () => {
-  for (let step = 1; step <= 5; step += 1) {
+test('home reference flow presents country, phone, network, and amount stages', () => {
+  for (let step = 1; step <= 4; step += 1) {
     assert.match(dart, new RegExp('_buildStepHeader\\(' + step + ','));
   }
   assert.match(dart, /buildCustomAmountField\(\)/);
   assert.match(dart, /customAmountController\.dispose\(\)/);
+  assert.match(dart, /buildPriceCard\(\)/);
+  assert.match(dart, /buildPaymentButton\(\)/);
 });
 
 test('custom amount is re-quoted by the server and payment remains disabled without a quote', () => {
