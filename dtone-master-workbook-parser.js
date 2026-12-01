@@ -63,7 +63,7 @@ function cellScalar(value, rowNumber, header) {
   throw new Error('Unsupported workbook cell value at row ' + rowNumber + ', column ' + header);
 }
 
-async function parseOfficialMasterWorkbook(buffer, sourceFileName, expectedSha256) {
+async function parseOfficialMasterWorkbook(buffer, sourceFileName) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 100 || buffer.length > 2 * 1024 * 1024) {
     throw new Error('Workbook must be an XLSX file between 100 bytes and 2 MB.');
   }
@@ -74,13 +74,9 @@ async function parseOfficialMasterWorkbook(buffer, sourceFileName, expectedSha25
   }
 
   const sourceSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-  // expectedSha256 is retained only for deterministic unit fixtures. Production
-  // routes never pass it, so uploaded files must match the pinned approved hash.
-  const approvedSha256 = expectedSha256 == null ? profile.sha256 : String(expectedSha256).toLowerCase();
-  if (!/^[a-f0-9]{64}$/i.test(approvedSha256)) {
-    throw new Error('Expected approved workbook SHA-256 must be configured.');
-  }
-  if (sourceSha256 !== approvedSha256) {
+  // The approved digest is selected only from the server-owned profile.
+  // Callers cannot supply or override a digest to bypass workbook pinning.
+  if (sourceSha256 !== profile.sha256) {
     throw new Error('Workbook SHA-256 does not match the approved ' + profile.name + ' file.');
   }
 
