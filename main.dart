@@ -2016,8 +2016,13 @@ class _PgntHomePageState extends State<PgntHomePage> {
       selectedOperator = detected;
       priceQuote = null;
       priceQuoteError = null;
+      selectedInternetProduct = null;
     });
-    loadPriceQuote();
+    if (selectedServiceCategory == 'INTERNET') {
+      loadInternetProducts();
+    } else {
+      loadPriceQuote();
+    }
   }
 
   void showMessage(String message) {
