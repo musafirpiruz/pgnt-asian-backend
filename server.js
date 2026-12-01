@@ -814,8 +814,9 @@ async function getProduct(client, productId, requestedCountry = null, operator =
   };
 }
 
-// Optional operator-specific surcharge is kept separate from the country fee.
-// The shared pricing calculator grosses up the total fee with Stripe costs.
+// Optional operator-specific surcharge is kept separate from the €0.49 country app fee.
+// The retail-based pricing calculator checks that both fees and Stripe costs fit
+// inside the DT One Retail-to-Wholesale margin; it never increases the customer charge.
 async function resolveProductPricing(client, country, operator, product, pricing) {
   const name = String(operator || product?.name || '').trim();
   if (!name) return pricing;
@@ -836,8 +837,9 @@ async function resolveProductPricing(client, country, operator, product, pricing
     operatorFeeCents: operatorSurchargeCents, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
-// Customer charge is calculated from DT One Wholesale + PGNT fee + Stripe fee.
-// DT One Retail remains a reference/validation value, not the customer charge.
+// Customer charge is the verified DT One Retail price.
+// Wholesale, Stripe costs, the PGNT app fee, and any operator surcharge must fit
+// within the Retail-to-Wholesale margin; an insufficient margin blocks checkout.
 // Get a quote using server-side product and pricing data.
 // Never accept the final price from the mobile app.
 async function getProductQuote(productId, country) {
