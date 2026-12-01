@@ -2290,8 +2290,8 @@ class _PgntHomePageState extends State<PgntHomePage> {
                   ]),
                 )).toList(),
                 onChanged: (code) {
-                  final country = countries.where((item) => item.code == code).firstOrNull;
-                  if (country != null) selectCountry(country);
+                  final country = countries.firstWhere((item) => item.code == code, orElse: () => selectedCountry);
+                  selectCountry(country);
                 },
               ),
             ),
@@ -2681,7 +2681,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
             children: [
               const Expanded(child: Text('Total price', style: TextStyle(color: darkRed, fontSize: 17, fontWeight: FontWeight.w600))),
               Text(
-                destination == null ? '—' : '$destination $destinationCurrency'.replaceAll('$', ''),
+                destination == null ? '—' : '$destination $destinationCurrency',
                 style: const TextStyle(color: darkRed, fontSize: 27, fontWeight: FontWeight.w900),
               ),
             ],
@@ -3859,7 +3859,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
             title: Text(t('support')),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
-              setState(() => selectedTab = 3);
+              setState(() => selectedTab = 4);
             },
           ),
         ),
