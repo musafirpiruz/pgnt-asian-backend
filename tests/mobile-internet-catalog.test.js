@@ -75,6 +75,13 @@ test('Flutter exposes Airtime and Internet service choices and loads only server
   assert.match(flutter, /'Unlimited'/);
 });
 
+test('payment action is rendered inside the gold price card as in the reference design', () => {
+  const priceCard = section(flutter, 'Widget buildPriceCard()', 'Widget buildPaymentButton()');
+  const home = section(flutter, 'Widget buildHome()', 'Widget _buildScreenshotHeader()');
+  assert.match(priceCard, /child:\s*buildPaymentButton\(\)/);
+  assert.doesNotMatch(home, /buildPaymentButton\(\)/);
+});
+
 test('Flutter home follows the requested PGNT reference layout without removing existing tabs', () => {
   for (const token of [
     '_buildScreenshotHeader()',
