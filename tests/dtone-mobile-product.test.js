@@ -29,6 +29,7 @@ test('classifies Mobile/Airtime fixed recharge as customer-facing airtime', () =
   assert.equal(result.subserviceId, 11);
   assert.equal(result.productType, 'FIXED_VALUE_RECHARGE');
   assert.deepEqual(result.reasons, []);
+  assert.deepEqual(result.providerBenefits, [{ type: 'CREDITS', unit: 'AFN' }]);
 });
 
 test('classifies Mobile/Data products only when DATA benefit is present', () => {
@@ -40,6 +41,7 @@ test('classifies Mobile/Data products only when DATA benefit is present', () => 
   }));
   assert.equal(result.eligible, true);
   assert.equal(result.customerCategory, 'INTERNET');
+  assert.deepEqual(result.providerBenefits, [{ type: 'DATA', unit: 'GB' }]);
 });
 
 test('includes a Mobile/Bundle only when the provider confirms a DATA benefit', () => {
