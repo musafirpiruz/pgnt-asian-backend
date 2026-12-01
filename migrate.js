@@ -905,6 +905,7 @@ async function runMigration() {
       // Existing DT One master reconciliation is staging-only; keep it after current 029.
       { version: "037_dtone_master_reconciliation_staging", file: "037_dtone_master_reconciliation_staging.sql" },
       { version: "039_dtone_provider_benefits", file: "039_dtone_provider_benefits.sql" },
+      { version: "040_dtone_provider_validity", file: "040_dtone_provider_validity.sql" },
     ];
     for (const migration of canonicalCountryMigrations) {
       const applied = await client.query(
