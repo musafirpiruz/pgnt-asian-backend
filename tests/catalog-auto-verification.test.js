@@ -165,3 +165,15 @@ test('rejects provider product from another service or subservice', () => {
   assert.equal(utilities.verified, false);
   assert.ok(utilities.reasons.includes('not_mobile_service'));
 });
+
+
+test('rejects EUR prices that cannot be represented exactly in Stripe cents', () => {
+  const result = evaluateDtOneCatalogMatch(catalog(), provider({
+    prices: {
+      retail: { amount: 2.101, unit: 'EUR' },
+      wholesale: { amount: 1.891, unit: 'EUR' },
+    },
+  }));
+  assert.equal(result.verified, false);
+  assert.ok(result.reasons.includes('invalid_or_missing_eur_prices'));
+});
