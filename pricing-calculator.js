@@ -85,7 +85,7 @@ function calculateFinalPrice(product, pricing) {
     throw new Error('Calculated price does not cover wholesale, Stripe, and PGNT fees.');
   }
 
-  const basePriceCents = wholesaleCostCents + feeCents;
+  const basePriceCents = wholesaleCostCents;
   return {
     currency: 'EUR',
     basePriceCents,
