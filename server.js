@@ -813,9 +813,8 @@ async function getProduct(client, productId, requestedCountry = null, operator =
   };
 }
 
-// Apply an explicitly configured operator fee on top of the country fee.
-// The resulting fee must fit inside the DT One retail-to-wholesale margin;
-// calculateFinalPrice fails closed when it does not.
+// Optional operator-specific surcharge is kept separate from the country fee.
+// The shared pricing calculator grosses up the total fee with Stripe costs.
 async function resolveProductPricing(client, country, operator, product, pricing) {
   const name = String(operator || product?.name || '').trim();
   if (!name) return pricing;
@@ -6373,7 +6372,8 @@ app.get('/api/admin/catalog/:productId/pricing', requireAdmin, async (req, res) 
           estimatedStripeFeeEur: Number((preview.estimatedStripeFeeCents / 100).toFixed(2)),
           remainingProjectMarginEur: Number((preview.remainingProjectMarginCents / 100).toFixed(2)),
           eligibleForCheckout: true,
-          note: 'Customer charge equals DT One Retail exactly. Stripe and configured PGNT/operator fees fit within the retail-to-wholesale margin. Preview only; no payment is performed.',
+          pricingBasis: 'DT_ONE_WHOLESALE_PLUS_PGNT_FEE_PLUS_STRIPE',
+          note: 'Customer charge covers verified DT One Wholesale, configured PGNT/operator fees, and estimated Stripe fees. DT One Retail is shown as a reference only. Preview only; no payment is performed.',
         };
       } catch (previewError) {
         customerPricePreview = {
