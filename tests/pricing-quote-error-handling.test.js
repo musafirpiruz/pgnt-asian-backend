@@ -37,11 +37,11 @@ test('pricing quote reports unavailable or ambiguous catalog selections as confl
   );
 });
 
-test('insufficient DT One retail margin is reported as a product conflict', () => {
+test('inconsistent DT One retail and wholesale provider prices are reported as a product conflict', () => {
   const classify = loadClassifier();
-  const result = classify(new Error('DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.'));
+  const result = classify(new Error('DT One Retail price is below the verified Wholesale cost.'));
   assert.equal(result.statusCode, 409);
-  assert.equal(result.publicMessage, 'This product is not eligible for checkout at the current DT One Retail price.');
+  assert.equal(result.publicMessage, 'This DT One product has inconsistent provider pricing and cannot be quoted.');
 });
 
 test('database, settings, mapping and calculation errors are not mislabeled as 404', () => {
