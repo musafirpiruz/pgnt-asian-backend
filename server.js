@@ -828,8 +828,10 @@ async function resolveProductPricing(client, country, operator, product, pricing
   const percent = Number(result.rows[0].fee_percent);
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('Invalid operator fee percentage.');
   const wholesale = requirePositiveInteger(product.wholesalePriceCents, 'DT One wholesale price in EUR cents');
-  return { ...pricing, feeCents: fixed + Math.ceil(wholesale * percent / 100),
-    operatorFeeCents: fixed, operatorFeePercent: percent, operatorPricingApplied: true };
+  const operatorSurchargeCents = fixed + Math.ceil(wholesale * percent / 100);
+  const totalFeeCents = requireNonNegativeInteger(pricing.feeCents, 'country PGNT fee') + operatorSurchargeCents;
+  return { ...pricing, feeCents: totalFeeCents,
+    operatorFeeCents: operatorSurchargeCents, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
 // Customer charge is calculated from DT One Wholesale + PGNT fee + Stripe fee.
