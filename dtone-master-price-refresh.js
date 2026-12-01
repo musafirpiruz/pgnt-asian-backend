@@ -232,7 +232,7 @@ function registerDtOneMasterPriceRefreshRoutes({
       counts,
       candidates,
       approvalGroups: [...approvalGroups.values()],
-      safeToApply: candidates.length > 0,
+      safeToApply: candidates.some((candidate) => candidate.marginStatus === 'margin_ok'),
       productActivationChanged: false,
       pricingSettingsChanged: false,
       paymentsCreated: false,
