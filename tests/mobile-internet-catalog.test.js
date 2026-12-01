@@ -11,6 +11,10 @@ const migration = fs.readFileSync(
   path.join(__dirname, '..', 'migrations', '039_dtone_provider_benefits.sql'),
   'utf8',
 );
+const validityMigration = fs.readFileSync(
+  path.join(__dirname, '..', 'migrations', '040_dtone_provider_validity.sql'),
+  'utf8',
+);
 const flutter = fs.readFileSync(path.join(__dirname, '..', 'main.dart'), 'utf8');
 
 function section(source, startToken, endToken) {
@@ -35,6 +39,8 @@ test('customer internet catalog exposes only active verified mapped products and
     'p.customer_category = $3',
     'p.product_id AS dtone_product_id',
     'p.provider_benefits',
+    'p.provider_validity',
+    'validity: row.provider_validity || null',
   ]) assert.ok(route.includes(token), 'missing safe catalog rule: ' + token);
 });
 
@@ -54,6 +60,9 @@ test('provider benefits migration is additive and preserves existing product act
   assert.doesNotMatch(migration, /UPDATE\s+product_catalog/i);
   assert.doesNotMatch(migration, /DELETE\s+FROM\s+product_catalog/i);
   assert.match(migrate, /039_dtone_provider_benefits/);
+  assert.match(validityMigration, /ADD COLUMN IF NOT EXISTS provider_validity JSONB/);
+  assert.match(validityMigration, /product-level validity object/);
+  assert.doesNotMatch(validityMigration, /UPDATE\\s+product_catalog/i);
 });
 
 test('Flutter exposes Airtime and Internet service choices and loads only server catalog products', () => {
@@ -62,4 +71,6 @@ test('Flutter exposes Airtime and Internet service choices and loads only server
   assert.match(flutter, /category': 'INTERNET'/);
   assert.match(flutter, /catalogProductId/);
   assert.match(flutter, /_internetBenefitSummary/);
+  assert.match(flutter, /product\['validity'\]/);
+  assert.match(flutter, /'Unlimited'/);
 });
