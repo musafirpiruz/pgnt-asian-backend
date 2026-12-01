@@ -1952,23 +1952,46 @@ class _PgntHomePageState extends State<PgntHomePage> {
   }
 
   String _internetBenefitSummary(Map<String, dynamic> product) {
-    final benefits = product['benefits'];
-    if (benefits is! List) return '';
     final parts = <String>[];
-    for (final raw in benefits.whereType<Map>()) {
-      final benefit = Map<String, dynamic>.from(raw);
-      final type = (benefit['type'] ?? '').toString().toUpperCase();
-      final amount = benefit['amount'];
-      final unit = (benefit['unit'] ??
-              (amount is Map ? amount['unit'] : null) ??
-              '')
-          .toString();
-      final value = amount is Map
-          ? (amount['base'] ?? amount['value'] ?? amount['min'] ?? '').toString()
-          : (amount ?? '').toString();
-      if (type == 'DATA' && value.isNotEmpty) parts.add('$value $unit'.trim());
-      final expiry = benefit['expiry'] ?? benefit['validity'] ?? benefit['validity_period'];
-      if (expiry != null) parts.add('Validity: $expiry');
+    final benefits = product['benefits'];
+    if (benefits is List) {
+      for (final raw in benefits.whereType<Map>()) {
+        final benefit = Map<String, dynamic>.from(raw);
+        final type = (benefit['type'] ?? '').toString().toUpperCase();
+        final amount = benefit['amount'];
+        final unit = (benefit['unit'] ??
+                (amount is Map ? amount['unit'] : null) ??
+                '')
+            .toString();
+        final value = amount is Map
+            ? (amount['base'] ?? amount['total_excluding_tax'] ?? amount['value'] ?? amount['min'] ?? '').toString()
+            : (amount ?? '').toString();
+        if (type == 'DATA' && value.isNotEmpty) {
+          parts.add('$value $unit'.trim());
+        }
+        final information = (benefit['additional_information'] ?? '').toString().trim();
+        if (information.isNotEmpty && !parts.contains(information)) {
+          parts.add(information);
+        }
+      }
+    }
+    final validity = product['validity'];
+    if (validity is Map) {
+      final quantity = validity['quantity'];
+      final unit = (validity['unit'] ?? '').toString().trim().toUpperCase();
+      if (quantity != null && unit.isNotEmpty) {
+        final formattedUnit = {
+          'HOUR': 'hours',
+          'DAY': 'days',
+          'WEEK': 'weeks',
+          'MONTH': 'months',
+          'YEAR': 'years',
+        }[unit] ?? unit;
+        final formattedQuantity = quantity.toString() == '-1'
+            ? 'Unlimited'
+            : quantity.toString();
+        parts.add('Validity: $formattedQuantity $formattedUnit');
+      }
     }
     return parts.join(' • ');
   }
