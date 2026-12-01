@@ -1,5 +1,7 @@
 'use strict';
 
+const { LATEST_EXPORT_SHA256 } = require('./dtone-master-workbook-parser');
+
 const PRICE_ONLY_DIFFERENCES = new Set(['retailPriceEur', 'wholesalePriceEur']);
 const COUNTRY_CURRENCY = Object.freeze({ AF: 'AFN', PK: 'PKR', IN: 'INR', BD: 'BDT' });
 const OPERATOR_ALIASES = Object.freeze({
@@ -77,6 +79,10 @@ function classifyPriceRefreshItem(item, catalogRows) {
     String(catalog.subservice_name || '') === String(expected.subservice || '');
   if (!sameCatalogIdentity) return { status: 'catalog_identity_mismatch' };
   if (catalog.active === true) return { status: 'active_product_requires_separate_review' };
+  if (Number(catalog.price_eur_cents) === retailCents &&
+      Number(catalog.wholesale_price_eur_cents) === wholesaleCents) {
+    return { status: 'already_current' };
+  }
   return { status: 'eligible', retailCents, wholesaleCents, catalog };
 }
 
@@ -95,7 +101,8 @@ function registerDtOneMasterPriceRefreshRoutes({
       [runId]
     );
     if (!run.rowCount) return null;
-    if (run.rows[0].status !== 'completed' || Number(run.rows[0].total_products) !== 2080) {
+    if (run.rows[0].status !== 'completed' || Number(run.rows[0].total_products) !== 2080 ||
+        String(run.rows[0].source_sha256).toLowerCase() !== LATEST_EXPORT_SHA256) {
       return { run: run.rows[0], invalidRun: true, rows: [] };
     }
     const result = await client.query(
