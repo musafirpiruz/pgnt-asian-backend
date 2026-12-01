@@ -20,14 +20,14 @@ progress{width:100%;height:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 <body>
 <h1>PGNT ASIAN TOPUP</h1>
 <h2>د DT One د رسمي Master Excel تصدیق</h2>
-<p>دا پاڼه یوازې د منظور شوو Excel فایلونو له ۱٬۹۶۰ یا ۲٬۰۸۰ Product ID ګانو څخه د DT One د محصولاتو تفصیلي معلومات په یو-یو ډول، د محدود سرعت سره لولي. هېڅ تادیه، فرمایش، Top-up یا د محصول فعالول نه ترسره کېږي.</p>
+<p>دا پاڼه یوازې د Excel له ۱٬۹۶۰ Product ID ګانو څخه د DT One د محصولاتو تفصیلي معلومات په یو-یو ډول، د محدود سرعت سره لولي. هېڅ تادیه، فرمایش، Top-up یا د محصول فعالول نه ترسره کېږي.</p>
 <section class="card">
 <label for="adminKey">Admin API Key</label>
 <input id="adminKey" type="password" autocomplete="off" placeholder="Admin key">
 <small>کیلي یوازې د همدې غوښتنې لپاره لېږل کېږي؛ په پاڼه یا Browser Storage کې نه ساتل کېږي.</small>
-<label for="workbook">منظور شوی Excel فایل (.xlsx): پخوانی ۱٬۹۶۰ یا نوی ۲٬۰۸۰</label>
+<label for="workbook">رسمي Excel فایل (.xlsx)</label>
 <input id="workbook" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
-<label><input id="confirmReadOnly" type="checkbox"> تاییدوم چې دا یوازې Read-only DT One تصدیق دی او د فایل ټول ریکارډونه به یوازې په جلا Staging Report کې ثبتېږي، نه په product_catalog کې.</label>
+<label><input id="confirmReadOnly" type="checkbox"> تاییدوم چې دا یوازې Read-only DT One تصدیق دی او ۱٬۹۶۰ ریکارډونه به یوازې په جلا Staging Report کې ثبتېږي، نه په product_catalog کې.</label>
 <button id="startRun">تصدیق پیل کړئ</button>
 </section>
 <section class="card">
@@ -45,11 +45,106 @@ progress{width:100%;height:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 </section>
 <section class="card">
 <h2>د DT One د شبکې د نرخونو تایید</h2>
-<p class="muted">د هر هېواد، Operator، Service او Subservice لپاره یوازې د یوه وړ محصول تایید وکړئ. سیستم به د هماغې شبکې د همدې خدمت نور ټول وړ محصولات په اتومات ډول د DT One له شرایطو او د Stripe + PGNT د ګټې له شرط سره پرتله او د قیمت اصلاح کړي. نورې شبکې نه تاییدېږي. هېڅ محصول نه فعالېږي.</p>
-<div class="actions"><button class="secondary" id="pricePreview">د نرخونو Preview</button></div>
+<p class="muted">د هر هېواد، Operator، Service او Subservice لپاره یوه نمونه تایید کړئ. یوازې د همدې ډلې وړ، غیرفعال محصولات د DT One له Retail/Wholesale نرخونو سره اصلاح کېږي. د ګټې شرط نه پوره کوونکي، فعال او نامعلوم محصولات نه بدلېږي. هېڅ محصول نه فعالېږي.</p>
+<button class="secondary" id="pricePreview">د نرخونو Preview</button>
 <div id="pricePreviewBox" class="notice" role="status">د نرخونو Preview لا نه دی جوړ شوی.</div>
-<div id="priceCandidateList" class="card" aria-live="polite"></div>
+<div id="priceCandidateList" aria-live="polite"></div>
 </section>
+<script>
+const byId=(id)=>document.getElementById(id);
+const key=byId('adminKey'),runId=byId('runId'),statusBox=byId('status'),progress=byId('progress');
+let pollTimer=null;
+async function request(url,options={}){
+ const headers={...(options.headers||{}),'x-admin-api-key':key.value};
+ const response=await fetch(url,{...options,headers,cache:'no-store'});
+ const raw=await response.text();let data={};
+ try{data=raw?JSON.parse(raw):{};}catch(_){throw new Error('Backend returned a non-JSON response (HTTP '+response.status+').');}
+ if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+ return data;
+}
+function show(data){
+ const counts=data.counts||{};
+ const checked=Number(data.checked_products||0);
+ progress.value=checked;
+ statusBox.textContent=[
+  'حالت: '+data.status,
+  'د ځنډ لامل: '+(data.last_error_code||'—'),
+  'Run ID: '+data.id,
+  'DT One API: '+(data.api_origin||'—'),
+  'ټول محصولات: '+data.total_products,
+  'تصدیق شوي: '+checked+' / '+data.total_products,
+  'MATCHED: '+(counts.matched||0),
+  'MISMATCH: '+(counts.mismatch||0),
+  'MISSING AT PROVIDER: '+(counts.missing_at_provider||0),
+  'LOOKUP ERROR: '+(counts.lookup_error||0),
+  'پاتې: '+(data.remaining_products||0),
+  'د Excel SHA-256: '+data.source_sha256,
+  'د product_catalog بدلون: نشته',
+  'فعالول / تادیات / Top-up: نشته'
+ ].join('\n');
+ if(data.status==='completed'||data.status==='paused'||data.status==='failed'){
+  if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
+ }
+}
+async function refresh(){
+ if(!key.value||!runId.value.trim())throw new Error('Admin API Key او Run ID ولیکئ.');
+ const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim()));
+ show(data);return data;
+}
+byId('startRun').addEventListener('click',async()=>{
+ const file=byId('workbook').files[0];
+ if(!key.value){statusBox.textContent='لومړی Admin API Key ولیکئ.';return;}
+ if(!file){statusBox.textContent='رسمي Excel فایل وټاکئ.';return;}
+ if(!byId('confirmReadOnly').checked){statusBox.textContent='د Read-only تصدیق شرط تایید کړئ.';return;}
+ if(!confirm('ایا د منظور شوي ۲٬۰۸۰ محصولاتو لپاره یوازې Read-only تصدیق پیل کړو؟ هېڅ محصول نه واردېږي او نه فعالېږي.'))return;
+ byId('startRun').disabled=true;statusBox.textContent='Excel تاییدېږي او جلا Staging Report جوړېږي…';
+ try{
+  const data=await request('/api/admin/dtone/master-reconciliation/runs',{
+   method:'POST',
+   headers:{
+    'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'x-read-only-confirmation':'true',
+    'x-workbook-file-name':encodeURIComponent(file.name)
+   },
+   body:file
+  });
+  runId.value=data.runId;
+  statusBox.textContent='Run جوړ شو. د DT One تصدیق په شالید کې روان دی.\nRun ID: '+data.runId+'\nمحصولات: '+data.totalProducts+'\nد Database product_catalog بدلون: نشته';
+  await refresh();
+  if(pollTimer)clearInterval(pollTimer);
+  pollTimer=setInterval(()=>refresh().catch(error=>{statusBox.textContent='د حالت لوستل ناکام شول: '+error.message;}),3000);
+ }catch(error){statusBox.textContent='Run پیل نه شو: '+error.message;}
+ finally{byId('startRun').disabled=false;}
+});
+byId('refresh').addEventListener('click',()=>refresh().catch(error=>{statusBox.textContent=error.message;}));
+byId('pause').addEventListener('click',async()=>{
+ try{
+  if(!confirm('ایا روان Read-only تصدیق ودروو؟ روانه یوه API غوښتنه ښايي بشپړه شي.'))return;
+  const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmPause:true})});
+  statusBox.textContent='Run ودرول شو. '+data.runId;
+  await refresh();
+ }catch(error){statusBox.textContent='Pause ناکام شو: '+error.message;}
+});
+byId('resume').addEventListener('click',async()=>{
+ try{
+  if(!confirm('ایا د DT One د تېروتنې یا Rate-limit له کتلو وروسته Run بیا پیل کړو؟'))return;
+  const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmResume:true})});
+  statusBox.textContent='Run بیا Queue ته داخل شو. '+data.runId;
+  await refresh();
+  if(pollTimer)clearInterval(pollTimer);
+  pollTimer=setInterval(()=>refresh().catch(error=>{statusBox.textContent=error.message;}),3000);
+ }catch(error){statusBox.textContent='Resume ناکام شو: '+error.message;}
+});
+byId('download').addEventListener('click',async()=>{
+ try{
+  const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/report');
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);const link=document.createElement('a');
+  link.href=url;link.download='pgnt-dtone-master-reconciliation-'+runId.value.trim()+'.json';
+  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+ }catch(error){statusBox.textContent='راپور ښکته نه شو: '+error.message;}
+});
+
 let approvalGroups=[];
 function renderApprovalGroups(){
  const list=byId('priceCandidateList');list.replaceChildren();
@@ -59,41 +154,31 @@ function renderApprovalGroups(){
   const heading=document.createElement('strong');
   heading.textContent=group.country+' | '+group.operator+' | '+group.service+' / '+(group.subservice||'—');
   const summary=document.createElement('p');
-  summary.textContent='د اتومات قیمت اصلاح لپاره وړ محصولات: '+group.eligibleCount+
-   ' | د ګټې شرط نه پوره کوي: '+group.marginBlockedCount+
-   ' | ګټه نه شي تاییدېدای: '+group.unverifiedCount;
-  const sample=document.createElement('p');
-  sample.textContent='د نمونې Product ID: '+group.sampleProductId+' (یوازې د دې شبکې/خدمت د تایید لپاره)';
-  const button=document.createElement('button');button.type='button';
-  button.textContent='دا شبکه یو ځل تایید کړئ او وړ نرخونه اصلاح کړئ';
+  summary.textContent='وړ محصولات: '+group.eligibleCount+' | د ګټې شرط نه پوره کوي: '+group.marginBlockedCount+' | ګټه نه شي تاییدېدای: '+group.unverifiedCount;
+  const sample=document.createElement('p');sample.textContent='د نمونې Product ID: '+group.sampleProductId;
+  const button=document.createElement('button');button.type='button';button.textContent='دا شبکه/خدمت یو ځل تایید کړئ';
   button.addEventListener('click',()=>approveNetwork(group));
   card.append(heading,summary,sample,button);list.append(card);
  }
 }
 async function approveNetwork(group){
  const description=group.country+' | '+group.operator+' | '+group.service+' / '+(group.subservice||'—');
- const confirmText='ایا یوازې دا شبکه/خدمت تاییدوئ؟\n'+description+
-  '\nد نمونې Product ID: '+group.sampleProductId+
-  '\nسیستم به یوازې د همدې ډلې '+group.eligibleCount+
-  ' وړ محصولات اصلاح کړي. د ګټې ستونزه لرونکي محصولات به نه بدلېږي. نورې شبکې او د محصول فعالول نه لمس کېږي.';
- if(!confirm(confirmText))return;
- const buttons=byId('priceCandidateList').querySelectorAll('button');
- buttons.forEach(button=>button.disabled=true);
+ if(!confirm('یوازې دا شبکه/خدمت تاییدوئ؟\n'+description+'\nنمونه Product ID: '+group.sampleProductId+'\nیوازې د همدې ډلې وړ محصولات اصلاح کېږي؛ نورې شبکې او فعالول نه لمس کېږي.'))return;
+ const buttons=byId('priceCandidateList').querySelectorAll('button');buttons.forEach(button=>button.disabled=true);
  try{
   const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/price-refresh-approve-network',{
    method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({confirmNetworkPriceRefresh:true,sampleProductId:String(group.sampleProductId)})
   });
   byId('pricePreviewBox').textContent=[
-   'د شبکې تایید بشپړ شو.',
+   'د شبکې تایید پایله: '+(data.updatedProducts>0?'بشپړ شو':'هیڅ نرخ بدل نه شو'),
    'شبکه: '+data.approvedNetwork.country+' | '+data.approvedNetwork.operator,
    'خدمت: '+data.approvedNetwork.service+' / '+(data.approvedNetwork.subservice||'—'),
-   'د تایید نمونه Product ID: '+data.sampleProductId,
    'اصلاح شوي نرخونه: '+data.updatedProducts,
-   'د اصلاح شویو Product IDs: '+(data.updatedProductIds||[]).join(', '),
-   'د ګټې شرط نه پوره کوونکي (نه دي بدل شوي): '+(data.skipped?.margin_blocked||0),
-   'د ګټې حالت نه شي تاییدېدای (نه دي بدل شوي): '+(data.skipped?.unverified||0),
-   'د محصول فعالول: نه دي شوي','Payments / Top-ups: نه دي جوړ شوي',data.note
+   'د ګټې شرط نه پوره کوونکي: '+(data.skipped?.margin_blocked||0),
+   'د ګټې حالت نه شي تاییدېدای: '+(data.skipped?.unverified||0),
+   'د هممهاله بدلون له امله پرېښودل شوي: '+(data.skipped?.concurrent_change||0),
+   'محصولات فعال شوي نه دي؛ Payments او Top-ups نه دي جوړ شوي.',data.note
   ].join('\n');
   await loadPricePreview();
  }catch(error){byId('pricePreviewBox').textContent='د شبکې تایید ناکام شو: '+error.message;}
@@ -106,13 +191,11 @@ async function loadPricePreview(){
   const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/price-refresh-preview');
   approvalGroups=data.approvalGroups||[];
   byId('pricePreviewBox').textContent=[
-   'Run ID: '+data.runId,'د قیمت توپیر لرونکي توکي: '+data.totalMismatchItems,
+   'Run ID: '+data.runId,'د نرخ توپیر لرونکي توکي: '+data.totalMismatchItems,
    'د شبکې/خدمت ډلې: '+approvalGroups.length,
-   'د اتومات تایید لپاره وړ محصولات: '+approvalGroups.reduce((sum,x)=>sum+x.eligibleCount,0),
+   'وړ محصولات: '+approvalGroups.reduce((sum,x)=>sum+x.eligibleCount,0),
    'د ګټې شرط نه پوره کوي: '+approvalGroups.reduce((sum,x)=>sum+x.marginBlockedCount,0),
-   'د ګټې حالت نه شي تاییدېدای: '+approvalGroups.reduce((sum,x)=>sum+x.unverifiedCount,0),
-   'هره ډله جلا ده؛ د یوې شبکې تایید پر بلې شبکې یا بل خدمت اغېز نه کوي.',
-   data.note
+   'د ګټې حالت نه شي تاییدېدای: '+approvalGroups.reduce((sum,x)=>sum+x.unverifiedCount,0),data.note
   ].join('\n');
   renderApprovalGroups();
  }finally{byId('pricePreview').disabled=false;}
@@ -121,3 +204,6 @@ byId('pricePreview').addEventListener('click',async()=>{
  try{await loadPricePreview();}
  catch(error){byId('pricePreviewBox').textContent='Preview ناکام شو: '+error.message;}
 });
+</script>
+</body>
+</html>
