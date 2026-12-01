@@ -48,7 +48,9 @@ function classifyDtOneMobileProduct(product) {
 
   const isDataProduct = subserviceId === 13;
   const isDataBundle = subserviceId === 12;
-  const hasDataBenefit = benefitTypes.includes('DATA') || tags.includes('DATA');
+  // A DATA tag or product name is not authoritative. Only an explicit
+  // DT One DATA benefit qualifies a Data/Bundle product for Internet.
+  const hasDataBenefit = benefitTypes.includes('DATA');
   if ((isDataProduct || isDataBundle) && !hasDataBenefit) {
     reasons.push(isDataBundle ? 'bundle_does_not_confirm_data_benefit' : 'data_product_missing_data_benefit');
   }
