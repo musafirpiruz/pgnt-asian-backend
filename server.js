@@ -802,6 +802,7 @@ async function getProduct(client, productId, requestedCountry = null, operator =
     ),
     localAmount,
     priceCents,
+    providerBenefits: product.provider_benefits || [],
     wholesalePriceCents: product.wholesale_price_eur_cents == null
       ? null
       : requirePositiveInteger(product.wholesale_price_eur_cents, 'DT One wholesale price in EUR cents'),
@@ -925,7 +926,7 @@ async function getProductQuote(productId, country) {
       country: product.country,
       recipientCurrency: product.currency,
       recipientAmount: product.localAmount,
-      productBenefits: product.provider_benefits || [],
+      productBenefits: product.providerBenefits || [],
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
       retailPriceCents: price.retailPriceCents,
