@@ -567,6 +567,13 @@ function requireNonNegativeInteger(value, fieldName) {
   return number;
 }
 
+function isExactEuroCentAmount(value) {
+  const scaled = Number(value) * 100;
+  return Number.isFinite(scaled) &&
+    Number.isSafeInteger(Math.round(scaled)) &&
+    Math.abs(scaled - Math.round(scaled)) < 1e-8;
+}
+
 function requirePositiveInteger(value, fieldName) {
   const number = Number(value);
 
@@ -813,7 +820,7 @@ async function resolveProductPricing(client, country, operator, product, pricing
   const percent = Number(result.rows[0].fee_percent);
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('Invalid operator fee percentage.');
   const wholesale = requirePositiveInteger(product.wholesalePriceCents, 'DT One wholesale price in EUR cents');
-  return { ...pricing, feeCents: pricing.feeCents + fixed + Math.ceil(wholesale * percent / 100),
+  return { ...pricing, feeCents: fixed + Math.ceil(wholesale * percent / 100),
     operatorFeeCents: fixed, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
@@ -4926,6 +4933,7 @@ app.post('/api/admin/catalog/:productId/refresh-prices', express.json(), require
     const wholesalePriceCurrency = String(providerProduct.prices?.wholesale?.unit || '').trim().toUpperCase();
     if (!providerCountry || !providerOperator || !Number.isFinite(providerAmount) || providerAmount <= 0 ||
         !/^[A-Z]{3}$/.test(providerCurrency) || retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
+        !isExactEuroCentAmount(retailEur) || !isExactEuroCentAmount(wholesaleEur) ||
         !Number.isFinite(retailEur) || retailEur <= 0 ||
         !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
       await client.query('ROLLBACK');
@@ -5299,6 +5307,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       const wholesalePriceCurrency = String(item?.prices?.wholesale?.unit || '').trim().toUpperCase();
       if (!operator || currency !== countryCurrency(country) || !Number.isSafeInteger(amount) || amount <= 0 ||
           retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
+          !isExactEuroCentAmount(retailEur) || !isExactEuroCentAmount(wholesaleEur) ||
           !Number.isFinite(retailEur) || retailEur <= 0 ||
           !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
         rejected.push({ productId: String(item.id), reason: 'Missing or invalid operator, fixed denomination, country currency, retail EUR price, or wholesale EUR price.' });
@@ -5433,7 +5442,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         const customerPrices = productPricePreviews.map((product) => product.estimatedCustomerPriceCents);
         pricingPreview = {
           paymentCurrency: 'EUR',
-          countryAppFeeEur: Number((pricing.feeCents / 100).toFixed(2)),
+          appFeeEur: Number((pricing.feeCents / 100).toFixed(2)),
           stripeFeePercent: pricing.stripeFeePercent,
           stripeFixedFeeEur: Number((pricing.stripeFixedFeeCents / 100).toFixed(2)),
           estimatedCustomerPriceMinCents: customerPrices.length ? Math.min(...customerPrices) : null,
