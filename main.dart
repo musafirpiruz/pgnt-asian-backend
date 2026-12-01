@@ -1951,6 +1951,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
     loadPriceQuote();
   }
 
+  // Render the exact DT One DATA benefit and product-level validity; never infer either from the product name.
   String _internetBenefitSummary(Map<String, dynamic> product) {
     final parts = <String>[];
     final benefits = product['benefits'];
