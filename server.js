@@ -5466,7 +5466,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
             };
           }
         }));
-        const customerPrices = productPricePreviews.map((product) => product.estimatedCustomerPriceCents);
+        const customerPrices = productPricePreviews
+          .filter((product) => product.eligibleForCheckout === true)
+          .map((product) => product.estimatedCustomerPriceCents);
         pricingPreview = {
           paymentCurrency: 'EUR',
           appFeeEur: Number((pricing.feeCents / 100).toFixed(2)),
