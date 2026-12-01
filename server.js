@@ -828,9 +828,10 @@ async function resolveProductPricing(client, country, operator, product, pricing
   const percent = Number(result.rows[0].fee_percent);
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('Invalid operator fee percentage.');
   const wholesale = requirePositiveInteger(product.wholesalePriceCents, 'DT One wholesale price in EUR cents');
+  const appFeeCents = requireNonNegativeInteger(pricing.feeCents, 'country PGNT app fee');
   const operatorSurchargeCents = fixed + Math.ceil(wholesale * percent / 100);
-  const totalFeeCents = requireNonNegativeInteger(pricing.feeCents, 'country PGNT fee') + operatorSurchargeCents;
-  return { ...pricing, feeCents: totalFeeCents,
+  const totalFeeCents = appFeeCents + operatorSurchargeCents;
+  return { ...pricing, feeCents: totalFeeCents, appFeeCents,
     operatorFeeCents: operatorSurchargeCents, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
