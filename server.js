@@ -5121,6 +5121,7 @@ app.post('/api/admin/catalog/:productId/import', requireAdmin, async (req, res) 
     const wholesalePriceCurrency = String(providerProduct.prices?.wholesale?.unit || '').trim().toUpperCase();
     if (!country || !operator || !Number.isSafeInteger(amountValue) || amountValue <= 0 ||
         !/^[A-Z]{3}$/.test(currency) || retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
+        !isExactEuroCentAmount(retailEur) || !isExactEuroCentAmount(wholesaleEur) ||
         !Number.isFinite(retailEur) || retailEur <= 0 ||
         !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
       return res.status(422).json({ imported: false, error: 'Provider product is missing a supported country, denomination, currency, retail price, or wholesale price.', productId });
