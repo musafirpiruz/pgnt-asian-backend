@@ -70,7 +70,7 @@ test('rejects missing, duplicate, malformed and insufficient provider EUR prices
 
 test('accepts only the explicit ATOMA Afghanistan operator alias', () => {
   const sample=item({
-    expected:{...item().expected,country:'AF',operator:'ATOMA'},
+    expected:{...item().expected,country:'AF',operator:'ATOMA',destinationCurrency:'AFN'},
     provider:{...item().provider,country:'AF',operator:'ATOMA Afghanistan',destinationCurrency:'AFN'},
     catalogRows:[{...item().catalogRows[0],country:'AF',operator:'ATOMA',currency:'AFN'}],
   });
