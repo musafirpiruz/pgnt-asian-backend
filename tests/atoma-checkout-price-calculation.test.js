@@ -7,75 +7,69 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-
-function quoteCents({ wholesaleCents, appFeeCents, stripePercent, stripeFixedCents }) {
-  const targetNetCents = wholesaleCents + appFeeCents;
-  const rate = stripePercent / 100;
-  let finalCents = Math.ceil((targetNetCents + stripeFixedCents) / (1 - rate));
-  let stripeFeeCents = Math.ceil(finalCents * rate) + stripeFixedCents;
-  while (finalCents - stripeFeeCents < targetNetCents) {
-    finalCents += 1;
-    stripeFeeCents = Math.ceil(finalCents * rate) + stripeFixedCents;
-  }
-  return { finalCents, stripeFeeCents, retainedCents: finalCents - stripeFeeCents };
-}
-
-test('ATOMA 115 AFN proposed EUR quote covers wholesale, app fee and estimated Stripe fee', () => {
-  const quote = quoteCents({
-    wholesaleCents: 189,
-    appFeeCents: 49,
-    stripePercent: 1.5,
-    stripeFixedCents: 25,
-  });
-  assert.equal(quote.finalCents, 268, 'proposed customer quote must be EUR 2.68');
-  assert.equal(quote.stripeFeeCents, 30, 'estimated Stripe fee must be EUR 0.30');
-  assert.equal(quote.retainedCents, 238, 'net must cover EUR 1.89 wholesale + EUR 0.49 app fee');
+const start = server.indexOf('function calculateFinalPrice(product, pricing) {');
+const end = server.indexOf('\n\n// Get a quote using server-side product and pricing data.', start);
+assert.notEqual(start, -1);
+assert.ok(end > start);
+const calculate = vm.runInNewContext('(' + server.slice(start, end) + ')', {
+  requirePositiveInteger(value, label) {
+    if (!Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid ' + label + '.');
+    return value;
+  },
+  requireNonNegativeInteger(value, label) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid ' + label + '.');
+    return value;
+  },
+  formatEuro(cents) { return '€' + (cents / 100).toFixed(2); },
 });
 
-test('production gross-up uses verified wholesale cost and corrects rounding shortfalls', () => {
-  const start = server.indexOf('function calculateFinalPrice(product, pricing) {');
-  const end = server.indexOf('// Get a quote using server-side product and pricing data.', start);
-  assert.notEqual(start, -1, 'production price calculator must exist');
-  assert.ok(end > start, 'production calculator must have a bounded section');
+const pricing = {
+  feeCents: 49,
+  bonusPercent: 0,
+  stripeFeePercent: 1.5,
+  stripeFixedFeeCents: 25,
+};
+
+test('eligible ATOMA-style quote charges exactly DT One Retail when its margin covers all costs', () => {
+  const quote = calculate({ priceCents: 268, wholesalePriceCents: 189 }, pricing);
+  assert.equal(quote.finalPriceCents, 268, 'customer charge must equal DT One Retail €2.68');
+  assert.equal(quote.estimatedStripeFeeCents, 30);
+  assert.equal(quote.netAfterWholesaleAndStripeCents, 49);
+  assert.equal(quote.remainingProjectMarginCents, 0);
+});
+
+test('ATOMA 115 AFN retail price is blocked when it cannot cover wholesale, Stripe and PGNT fees', () => {
+  assert.throws(
+    () => calculate({ priceCents: 210, wholesalePriceCents: 189 }, pricing),
+    /cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee/
+  );
+});
+
+test('production calculator uses DT One retail as final price and never grosses it up', () => {
   const source = server.slice(start, end);
-  assert.ok(source.includes('product.wholesalePriceCents'));
-  assert.ok(source.includes('const targetNetCents = basePriceCents + feeCents'));
-  assert.ok(source.includes('Math.ceil(finalPriceCents * stripeRate) + stripeFixedFeeCents'));
-  assert.ok(source.includes('while (finalPriceCents - estimatedStripeFeeCents < targetNetCents)'));
+  assert.ok(source.includes('product.priceCents'));
+  assert.ok(source.includes('finalPriceCents: retailPriceCents'));
+  assert.ok(source.includes('retailPriceCents - wholesaleCostCents - estimatedStripeFeeCents'));
+  assert.ok(!source.includes('while ('));
+  assert.ok(!source.includes('targetNetCents'));
 });
 
-test('read-only diagnostic separates provider catalog retail from calculated checkout quote', () => {
-  const start = server.indexOf("app.get('/api/admin/catalog/:productId/pricing', requireAdmin");
-  const end = server.indexOf('\n// Admin pricing overview.', start);
-  assert.notEqual(start, -1, 'read-only pricing diagnostic must exist');
-  assert.ok(end > start, 'pricing diagnostic must have a bounded section');
-  const route = server.slice(start, end);
+test('read-only diagnostic reports DT One retail equality and margin eligibility', () => {
+  const routeStart = server.indexOf("app.get('/api/admin/catalog/:productId/pricing', requireAdmin");
+  const routeEnd = server.indexOf('\n// Admin pricing overview.', routeStart);
+  assert.notEqual(routeStart, -1);
+  assert.ok(routeEnd > routeStart);
+  const route = server.slice(routeStart, routeEnd);
   assert.ok(route.includes('estimatedCustomerPriceCents: preview.finalPriceCents'));
   assert.ok(route.includes('catalogRetailPriceEur:'));
   assert.ok(route.includes('calculatedPriceMinusCatalogRetailEur:'));
   assert.ok(route.includes('catalogRetailPriceMatchesCalculatedPrice:'));
+  assert.ok(route.includes('remainingProjectMarginEur:'));
+  assert.ok(route.includes('eligibleForCheckout: true'));
   assert.ok(route.includes('readOnly: true'));
-  assert.ok(route.includes('catalogRetailPriceConfigured'));
-  assert.ok(route.includes('dtoneProductMappingConfigured'));
-  assert.ok(route.includes('productCountryCurrencyMatches'));
-  assert.ok(route.includes('pricingValuesValid'));
-  assert.ok(route.includes('const readinessBlockers = Object.entries(readiness)'));
-  assert.ok(route.includes('blockers: readinessBlockers'));
   assert.ok(route.includes('No product, order, payment, or setting was changed'));
   assert.ok(!route.includes('UPDATE product_catalog') && !route.includes('UPDATE pricing_settings') && !route.includes('stripe.checkout.sessions.create') && !route.includes('stripe.refunds.create'));
-});
-
-test('rounding invariant holds across representative costs, fees, and Stripe rates', () => {
-  for (let wholesaleCents = 1; wholesaleCents <= 500; wholesaleCents += 7) {
-    for (let appFeeCents = 0; appFeeCents <= 100; appFeeCents += 13) {
-      for (const stripePercent of [0, 1.5, 2.9, 5]) {
-        const quote = quoteCents({ wholesaleCents, appFeeCents, stripePercent, stripeFixedCents: 25 });
-        assert.ok(quote.finalCents > 0);
-        assert.ok(quote.retainedCents >= wholesaleCents + appFeeCents,
-          `net must cover costs (wholesale=${wholesaleCents}, appFee=${appFeeCents}, stripeRate=${stripePercent})`);
-      }
-    }
-  }
 });
