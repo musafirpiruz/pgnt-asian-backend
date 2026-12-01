@@ -53,7 +53,7 @@ test('production calculator uses Wholesale plus configured fees and keeps Retail
   assert.ok(source.includes('product.priceCents'));
   assert.ok(source.includes('finalPriceCents,'));
   assert.ok(source.includes('finalPriceCents - wholesaleCostCents - estimatedStripeFeeCents'));
-  assert.ok(source.includes('DT One Retail remains a market-reference value'));
+  assert.ok(source.includes('priceAboveRetailCents'));
 });
 
 test('read-only diagnostic reports DT One retail equality and margin eligibility', () => {
