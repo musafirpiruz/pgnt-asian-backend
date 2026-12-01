@@ -683,6 +683,7 @@ async function getProduct(client, productId, requestedCountry = null, operator =
          p.amount AS local_amount,
          p.price_eur_cents,
          p.wholesale_price_eur_cents,
+         p.provider_benefits,
          p.active AS enabled
        FROM country_registry c
        JOIN country_operators o
@@ -702,10 +703,12 @@ async function getProduct(client, productId, requestedCountry = null, operator =
          AND cop.active = TRUE
          AND cop.verified_at IS NOT NULL
          AND p.country = c.country_code
-         AND p.amount = $3
+         AND (($3::bigint IS NOT NULL AND p.id = $3::bigint)
+           OR ($3::bigint IS NULL AND p.amount = $4))
          AND p.currency = c.destination_currency
        LIMIT 2`,
-      [normalizeCountry(requestedCountry), String(options.operatorKey), amount]
+      [normalizeCountry(requestedCountry), String(options.operatorKey),
+       options.catalogProductId == null ? null : Number(options.catalogProductId), amount]
     );
     if (result.rowCount > 1) {
       throw new Error('Product selection is ambiguous; select a verified operator product.');
@@ -722,6 +725,7 @@ async function getProduct(client, productId, requestedCountry = null, operator =
        amount AS local_amount,
        price_eur_cents,
        wholesale_price_eur_cents,
+       provider_benefits,
        active AS enabled
      FROM product_catalog
      WHERE (
@@ -921,6 +925,7 @@ async function getProductQuote(productId, country) {
       country: product.country,
       recipientCurrency: product.currency,
       recipientAmount: product.localAmount,
+      productBenefits: product.provider_benefits || [],
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
       retailPriceCents: price.retailPriceCents,
@@ -1172,13 +1177,18 @@ app.get('/api/pricing/quote', async (req, res) => {
   const country = normalizeCountry(req.query.country);
   const operator = String(req.query.operator || '').trim();
   const operatorKey = String(req.query.operatorKey || '').trim();
+  const catalogProductId = req.query.catalogProductId == null ? null : Number(req.query.catalogProductId);
   const amount = Number(req.query.amount);
-  if (!isValidCountry(country) || ((!operatorKey && (!operator || operator.length > 120)) || (operatorKey && !/^[a-zA-Z0-9._:-]{2,100}$/.test(operatorKey))) || !isValidDestinationAmount(country, countryCurrency(country), amount)) {
+  if (!isValidCountry(country) || ((!operatorKey && (!operator || operator.length > 120)) || (operatorKey && !/^[a-zA-Z0-9._:-]{2,100}$/.test(operatorKey))) ||
+      (catalogProductId !== null && (!Number.isSafeInteger(catalogProductId) || catalogProductId < 1)) ||
+      !isValidDestinationAmount(country, countryCurrency(country), amount)) {
     return res.status(400).json({ error: 'Select a valid country, operator, and amount.' });
   }
   const client = await pool.connect();
   try {
-    const product = await getProduct(client, null, country, operator, amount, { allowInactive: true, operatorKey: operatorKey || null });
+    const product = await getProduct(client, null, country, operator, amount, {
+      allowInactive: true, operatorKey: operatorKey || null, catalogProductId,
+    });
     if (!isValidDestinationAmount(country, product.currency, Number(product.localAmount))) {
       return res.status(409).json({ error: 'The selected product has an invalid destination currency or denomination.' });
     }
@@ -1322,7 +1332,7 @@ app.post('/api/payments/checkout', optionalCheckoutFirebaseAuth, async (req, res
       input.productId,      input.country,
       input.operator,
       input.amount,
-      { operatorKey: input.operatorKey || null }
+      { operatorKey: input.operatorKey || null, catalogProductId: input.productId }
     );
 
     if (product.country !== input.country) {
