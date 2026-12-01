@@ -27,7 +27,7 @@ progress{width:100%;height:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 <small>کیلي یوازې د همدې غوښتنې لپاره لېږل کېږي؛ په پاڼه یا Browser Storage کې نه ساتل کېږي.</small>
 <label for="workbook">رسمي Excel فایل (.xlsx)</label>
 <input id="workbook" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
-<label><input id="confirmReadOnly" type="checkbox"> تاییدوم چې دا یوازې Read-only DT One تصدیق دی او ۱٬۹۶۰ ریکارډونه به یوازې په جلا Staging Report کې ثبتېږي، نه په product_catalog کې.</label>
+<label><input id="confirmReadOnly" type="checkbox"> تاییدوم چې دا یوازې Read-only DT One تصدیق دی او ۲٬۰۸۰ ریکارډونه به یوازې په جلا Staging Report کې ثبتېږي، نه په product_catalog کې.</label>
 <button id="startRun">تصدیق پیل کړئ</button>
 </section>
 <section class="card">
@@ -156,14 +156,14 @@ function renderApprovalGroups(){
   const summary=document.createElement('p');
   summary.textContent='وړ محصولات: '+group.eligibleCount+' | د ګټې شرط نه پوره کوي: '+group.marginBlockedCount+' | ګټه نه شي تاییدېدای: '+group.unverifiedCount;
   const sample=document.createElement('p');sample.textContent='د نمونې Product ID: '+group.sampleProductId;
-  const button=document.createElement('button');button.type='button';button.textContent='دا شبکه/خدمت یو ځل تایید کړئ';
+  const button=document.createElement('button');button.type='button';button.textContent='دا شبکه یو ځل تایید کړئ';
   button.addEventListener('click',()=>approveNetwork(group));
   card.append(heading,summary,sample,button);list.append(card);
  }
 }
 async function approveNetwork(group){
  const description=group.country+' | '+group.operator+' | '+group.service+' / '+(group.subservice||'—');
- if(!confirm('یوازې دا شبکه/خدمت تاییدوئ؟\n'+description+'\nنمونه Product ID: '+group.sampleProductId+'\nیوازې د همدې ډلې وړ محصولات اصلاح کېږي؛ نورې شبکې او فعالول نه لمس کېږي.'))return;
+ if(!confirm('یوازې دا شبکه/خدمت تاییدوئ؟\n'+description+'\nنمونه Product ID: '+group.sampleProductId+'\nیوازې د همدې ډلې وړ محصولات اصلاح کېږي؛ نورې شبکې نه تاییدېږي او فعالول نه لمس کېږي.'))return;
  const buttons=byId('priceCandidateList').querySelectorAll('button');buttons.forEach(button=>button.disabled=true);
  try{
   const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/price-refresh-approve-network',{
