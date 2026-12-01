@@ -63,27 +63,11 @@ function cellScalar(value, rowNumber, header) {
   throw new Error('Unsupported workbook cell value at row ' + rowNumber + ', column ' + header);
 }
 
-async function parseOfficialMasterWorkbook(buffer, sourceFileName) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 100 || buffer.length > 2 * 1024 * 1024) {
-    throw new Error('Workbook must be an XLSX file between 100 bytes and 2 MB.');
-  }
-  const filename = String(sourceFileName || '').trim();
-  const profile = WORKBOOK_PROFILES.find((candidate) => candidate.filename.test(filename));
-  if (!profile) {
-    throw new Error('Upload either the approved 1,960-product official master workbook or PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT.xlsx.');
-  }
-
-  const sourceSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-  // The approved digest is selected only from the server-owned profile.
-  // Callers cannot supply or override a digest to bypass workbook pinning.
-  if (sourceSha256 !== profile.sha256) {
-    throw new Error('Workbook SHA-256 does not match the approved ' + profile.name + ' file.');
-  }
-
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
-  const sheet = workbook.getWorksheet('All_Products');
+function parseWorkbookSheet(sheet, profile, sourceFileName) {
   if (!sheet) throw new Error('The workbook must contain the All_Products sheet.');
+  if (!profile || !Number.isInteger(profile.rowCount) || !profile.countryCounts) {
+    throw new Error('A valid server-owned workbook profile is required.');
+  }
   if (sheet.rowCount !== profile.rowCount + 1) {
     throw new Error('All_Products must contain exactly 1 header row and ' + profile.rowCount.toLocaleString('en-US') + ' product rows for this approved file.');
   }
@@ -145,15 +129,14 @@ async function parseOfficialMasterWorkbook(buffer, sourceFileName) {
       throw new Error('Unexpected ' + country + ' product count; expected ' + expectedCount + '.');
     }
   }
-  if (Object.keys(countryCounts).length !== 4) {
-    throw new Error('Workbook must contain exactly the four supported countries.');
+  if (Object.keys(countryCounts).length !== Object.keys(profile.countryCounts).length) {
+    throw new Error('Workbook must contain exactly the countries approved for this profile.');
   }
 
   return Object.freeze({
-    sourceFileName: filename,
-    sourceSha256,
+    sourceFileName: String(sourceFileName || ''),
     profile: profile.name,
-    sheetName: 'All_Products',
+    sheetName: sheet.name,
     rowCount: rows.length,
     countryCounts,
     productTypeCounts,
@@ -161,8 +144,32 @@ async function parseOfficialMasterWorkbook(buffer, sourceFileName) {
   });
 }
 
+async function parseOfficialMasterWorkbook(buffer, sourceFileName) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 100 || buffer.length > 2 * 1024 * 1024) {
+    throw new Error('Workbook must be an XLSX file between 100 bytes and 2 MB.');
+  }
+  const filename = String(sourceFileName || '').trim();
+  const profile = WORKBOOK_PROFILES.find((candidate) => candidate.filename.test(filename));
+  if (!profile) {
+    throw new Error('Upload either the approved 1,960-product official master workbook or PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT.xlsx.');
+  }
+
+  const sourceSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  // The approved digest is selected only from the server-owned profile.
+  // Callers cannot supply or override a digest to bypass workbook pinning.
+  if (sourceSha256 !== profile.sha256) {
+    throw new Error('Workbook SHA-256 does not match the approved ' + profile.name + ' file.');
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const parsed = parseWorkbookSheet(workbook.getWorksheet('All_Products'), profile, filename);
+  return Object.freeze({ ...parsed, sourceSha256 });
+}
+
 module.exports = {
   parseOfficialMasterWorkbook,
+  parseWorkbookSheet,
   OFFICIAL_WORKBOOK_SHA256,
   LATEST_EXPORT_SHA256,
   EXPECTED_COUNTRY_COUNTS,
