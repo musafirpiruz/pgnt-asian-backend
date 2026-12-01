@@ -5528,7 +5528,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           productPricePreviews,
           eligibleCount: productPricePreviews.filter(product => product.eligibleForCheckout).length,
           blockedCount: productPricePreviews.filter(product => product.eligibleForCheckout === false).length,
-          note: 'Eligible customer prices equal DT One Retail exactly. Stripe and configured PGNT/operator fees must fit inside the retail-to-wholesale margin. Preview only; blocked products cannot be checked out.',
+          note: 'Customer price covers DT One Wholesale, the fixed PGNT app fee, any configured operator surcharge, and estimated Stripe fees. DT One Retail is a reference value. Preview only; blocked products cannot be checked out.',
         };
       } catch (_) {
         pricingPreview = {
