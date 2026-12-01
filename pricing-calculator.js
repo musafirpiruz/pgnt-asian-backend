@@ -35,7 +35,10 @@ function calculateFinalPrice(product, pricing) {
     throw new Error('DT One Retail price is below the verified Wholesale cost.');
   }
 
-  const feeCents = requireNonNegativeInteger(pricing.feeCents, 'PGNT fee');
+  const appFeeCents = requireNonNegativeInteger(pricing.appFeeCents ?? pricing.feeCents, 'PGNT app fee');
+  const operatorFeeCents = requireNonNegativeInteger(pricing.operatorFeeCents ?? 0, 'operator surcharge');
+  const feeCents = appFeeCents + operatorFeeCents;
+  if (!Number.isSafeInteger(feeCents)) throw new Error('Configured fees exceed the supported EUR-cent range.');
   const bonusPercent = Number(pricing.bonusPercent);
   if (!Number.isFinite(bonusPercent) || bonusPercent < 0 || bonusPercent > 100) {
     throw new Error('Invalid bonus percentage.');
@@ -92,6 +95,8 @@ function calculateFinalPrice(product, pricing) {
     retailPriceCents,
     wholesaleCostCents,
     feeCents,
+    appFeeCents,
+    operatorFeeCents,
     estimatedStripeFeeCents,
     netAfterWholesaleAndStripeCents,
     remainingProjectMarginCents,
@@ -101,6 +106,7 @@ function calculateFinalPrice(product, pricing) {
     bonusPercent,
     formattedBasePrice: formatEuro(basePriceCents),
     formattedFee: formatEuro(feeCents),
+    formattedAppFee: formatEuro(appFeeCents),
     formattedFinalPrice: formatEuro(finalPriceCents),
   };
 }
