@@ -24,11 +24,12 @@ test('checkout validation accepts a stable operator key without requiring a loca
 });
 
 test('registry product resolution uses server-side verified mapping and parameterized stable key', () => {
-  const resolver = section('async function getProduct(', '// Calculate a cost-plus customer price from DT One Wholesale.');
+  const resolver = section('async function getProduct(', '// Apply an explicitly configured operator fee on top of the country fee.');
   for (const token of [
     'country_operator_products', 'product_catalog', 'country_registry',
     'o.operator_key = $2', 'cop.verified_at IS NOT NULL',
-    'o.verified_at IS NOT NULL', 'p.amount = $3',
+    'o.verified_at IS NOT NULL', 'p.amount = $4',
+    'p.id = $3::bigint', 'options.catalogProductId',
     'p.currency = c.destination_currency',
   ]) assert.ok(resolver.includes(token), 'missing secure resolver rule: ' + token);
   assert.doesNotMatch(resolver, /providerOperatorId|req\.body/);
