@@ -26,8 +26,10 @@ function normalizeOperator(country, value) {
 function positiveMoneyCents(value) {
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount <= 0) return null;
-  const cents = Math.round(amount * 100);
-  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
+  const scaled = amount * 100;
+  const cents = Math.round(scaled);
+  if (!Number.isSafeInteger(cents) || cents <= 0 || Math.abs(scaled - cents) >= 1e-8) return null;
+  return cents;
 }
 
 /**

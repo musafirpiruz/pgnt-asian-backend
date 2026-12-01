@@ -12,89 +12,75 @@ const end = server.indexOf('\n\n// Get a quote using server-side product and pri
 assert.notEqual(start, -1, 'calculateFinalPrice must exist');
 assert.ok(end > start, 'calculateFinalPrice source must have a clear boundary');
 
-const functionSource = server.slice(start, end);
-const calculateFinalPrice = vm.runInNewContext(
-  '(' + functionSource + ')',
-  {
-    requirePositiveInteger(value, label) {
-      if (!Number.isSafeInteger(value) || value <= 0) throw new Error(label);
-      return value;
-    },
-    requireNonNegativeInteger(value, label) {
-      if (!Number.isSafeInteger(value) || value < 0) throw new Error(label);
-      return value;
-    },
-    formatEuro(cents) {
-      return '€' + (cents / 100).toFixed(2);
-    },
-  }
-);
+const calculateFinalPrice = vm.runInNewContext('(' + server.slice(start, end) + ')', {
+  requirePositiveInteger(value, label) {
+    if (!Number.isSafeInteger(value) || value <= 0) throw new Error(label);
+    return value;
+  },
+  requireNonNegativeInteger(value, label) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error(label);
+    return value;
+  },
+  formatEuro(cents) { return '€' + (cents / 100).toFixed(2); },
+});
 
-test('gross-up covers wholesale, app fee, and rounded Stripe fee without a one-cent shortfall', () => {
-  const result = calculateFinalPrice(
-    { wholesalePriceCents: 189 },
-    {
-      feeCents: 49,
-      bonusPercent: 0,
-      stripeFeePercent: 1.5,
-      stripeFixedFeeCents: 25,
-    }
-  );
+const product = { priceCents: 268, wholesalePriceCents: 189 };
+const pricing = {
+  feeCents: 49, bonusPercent: 0,
+  stripeFeePercent: 1.5, stripeFixedFeeCents: 25,
+};
 
+test('charges exactly the DT One retail price when retail margin covers wholesale, Stripe and PGNT fees', () => {
+  const result = calculateFinalPrice(product, pricing);
+  assert.equal(result.retailPriceCents, 268);
+  assert.equal(result.wholesaleCostCents, 189);
+  assert.equal(result.estimatedStripeFeeCents, 30);
+  assert.equal(result.netAfterWholesaleAndStripeCents, 49);
+  assert.equal(result.remainingProjectMarginCents, 0);
   assert.equal(result.finalPriceCents, 268);
-  assert.equal(result.estimatedStripeFeeCents, 30);
-  assert.ok(
-    result.finalPriceCents - result.estimatedStripeFeeCents >= result.basePriceCents + result.feeCents,
-    'net after rounded Stripe fee must preserve wholesale plus app fee'
+  assert.equal(result.basePriceCents, 268);
+});
+
+test('blocks checkout rather than raising the customer price when retail margin is one cent short', () => {
+  assert.throws(
+    () => calculateFinalPrice({ priceCents: 267, wholesalePriceCents: 189 }, pricing),
+    /cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee/
   );
 });
 
-test('DT One wholesale of €1.91 with €0.49 app fee prices to €2.70 at current Stripe fee settings', () => {
-  const result = calculateFinalPrice(
-    { wholesalePriceCents: 191 },
-    {
-      feeCents: 49,
-      bonusPercent: 0,
-      stripeFeePercent: 1.5,
-      stripeFixedFeeCents: 25,
-    }
-  );
-
-  assert.equal(result.finalPriceCents, 270);
-  assert.equal(result.estimatedStripeFeeCents, 30);
-  assert.ok(
-    result.finalPriceCents - result.estimatedStripeFeeCents >= result.basePriceCents + result.feeCents,
-    'net after rounded Stripe fee must preserve the €1.91 wholesale cost plus €0.49 app fee'
+test('blocks checkout when DT One retail is below wholesale', () => {
+  assert.throws(
+    () => calculateFinalPrice({ priceCents: 188, wholesalePriceCents: 189 }, pricing),
+    /below the verified Wholesale cost/
   );
 });
 
-test('price remains unchanged when Stripe fees are zero and no extra gross-up is needed', () => {
+test('uses the exact retail price when the configured fee and Stripe costs fit', () => {
   const result = calculateFinalPrice(
-    { wholesalePriceCents: 189 },
-    {
-      feeCents: 49,
-      bonusPercent: 0,
-      stripeFeePercent: 0,
-      stripeFixedFeeCents: 0,
-    }
+    { priceCents: 300, wholesalePriceCents: 189 },
+    pricing
   );
+  assert.equal(result.finalPriceCents, 300);
+  assert.equal(result.remainingProjectMarginCents, 32);
+});
 
+test('does not gross up retail when Stripe fees are zero', () => {
+  const result = calculateFinalPrice(
+    { priceCents: 238, wholesalePriceCents: 189 },
+    { feeCents: 49, bonusPercent: 0, stripeFeePercent: 0, stripeFixedFeeCents: 0 }
+  );
   assert.equal(result.finalPriceCents, 238);
   assert.equal(result.estimatedStripeFeeCents, 0);
 });
 
-
-test('rejects a calculated EUR card charge below Stripe minimum of 50 cents', () => {
+test('rejects missing retail or wholesale prices and respects Stripe minimum EUR charge', () => {
+  assert.throws(() => calculateFinalPrice({ wholesalePriceCents: 189 }, pricing), /retail price/);
+  assert.throws(() => calculateFinalPrice({ priceCents: 268 }, pricing), /wholesale price/);
   assert.throws(
     () => calculateFinalPrice(
-      { wholesalePriceCents: 1 },
-      {
-        feeCents: 0,
-        bonusPercent: 0,
-        stripeFeePercent: 0,
-        stripeFixedFeeCents: 0,
-      }
+      { priceCents: 49, wholesalePriceCents: 1 },
+      { feeCents: 0, bonusPercent: 0, stripeFeePercent: 0, stripeFixedFeeCents: 0 }
     ),
-    /€0\.50 minimum charge/
+    /€0.50 minimum/
   );
 });

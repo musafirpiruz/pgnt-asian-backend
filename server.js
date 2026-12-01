@@ -567,6 +567,13 @@ function requireNonNegativeInteger(value, fieldName) {
   return number;
 }
 
+function isExactEuroCentAmount(value) {
+  const scaled = Number(value) * 100;
+  return Number.isFinite(scaled) &&
+    Number.isSafeInteger(Math.round(scaled)) &&
+    Math.abs(scaled - Math.round(scaled)) < 1e-8;
+}
+
 function requirePositiveInteger(value, fieldName) {
   const number = Number(value);
 
@@ -797,9 +804,9 @@ async function getProduct(client, productId, requestedCountry = null, operator =
   };
 }
 
-// Calculate the final customer price.
-// The price and fee are both in EUR cents.
-// Optional operator fee overrides replace, rather than stack on, the country app fee.
+// Apply an explicitly configured operator fee on top of the country fee.
+// The resulting fee must fit inside the DT One retail-to-wholesale margin;
+// calculateFinalPrice fails closed when it does not.
 async function resolveProductPricing(client, country, operator, product, pricing) {
   const name = String(operator || product?.name || '').trim();
   if (!name) return pricing;
@@ -813,40 +820,32 @@ async function resolveProductPricing(client, country, operator, product, pricing
   const percent = Number(result.rows[0].fee_percent);
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('Invalid operator fee percentage.');
   const wholesale = requirePositiveInteger(product.wholesalePriceCents, 'DT One wholesale price in EUR cents');
-  return { ...pricing, feeCents: fixed + Math.ceil(wholesale * percent / 100), operatorFeeCents: fixed,
-    operatorFeePercent: percent, operatorPricingApplied: true };
+  return { ...pricing, feeCents: fixed + Math.ceil(wholesale * percent / 100),
+    operatorFeeCents: fixed, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
+// Calculate the final customer price from the verified DT One Retail value.
 function calculateFinalPrice(product, pricing) {
-  // An enabled production product must have a verified DT One wholesale
-  // cost. Never silently treat an old retail/display price as wholesale.
-  const basePriceCents = requirePositiveInteger(
+  // DT One Retail is the customer-facing price. Never gross it up or substitute
+  // Wholesale: Stripe and PGNT costs must fit inside the Retail-Wholesale margin.
+  const retailPriceCents = requirePositiveInteger(
+    product.priceCents,
+    'verified DT One retail price in EUR cents'
+  );
+  const wholesaleCostCents = requirePositiveInteger(
     product.wholesalePriceCents,
     'verified DT One wholesale price in EUR cents'
   );
-
-  const feeCents = requireNonNegativeInteger(
-    pricing.feeCents,
-    'fee'
-  );
-
-  const bonusPercent = Number(
-    pricing.bonusPercent
-  );
-
-  if (
-    !Number.isFinite(bonusPercent) ||
-    bonusPercent < 0 ||
-    bonusPercent > 100
-  ) {
-    throw new Error(
-      'Invalid bonus percentage.'
-    );
+  if (retailPriceCents < wholesaleCostCents) {
+    throw new Error('DT One Retail price is below the verified Wholesale cost.');
   }
 
-  // Validate provider fee settings before gross-up. A percentage >= 100,
-  // non-finite percentage, or invalid fixed fee can otherwise produce a
-  // negative/invalid denominator or an unbounded rounding loop.
+  const feeCents = requireNonNegativeInteger(pricing.feeCents, 'fee');
+  const bonusPercent = Number(pricing.bonusPercent);
+  if (!Number.isFinite(bonusPercent) || bonusPercent < 0 || bonusPercent > 100) {
+    throw new Error('Invalid bonus percentage.');
+  }
+
   const stripeFeePercent = Number(pricing.stripeFeePercent);
   if (!Number.isFinite(stripeFeePercent) || stripeFeePercent < 0 || stripeFeePercent >= 100) {
     throw new Error('Invalid Stripe fee percentage.');
@@ -856,51 +855,33 @@ function calculateFinalPrice(product, pricing) {
     'Stripe fixed fee'
   );
 
-  // Gross up the customer charge so that the estimated Stripe percentage
-  // and fixed fee are covered while preserving the configured app fee.
-  const targetNetCents = basePriceCents + feeCents;
-  const stripeRate = stripeFeePercent / 100;
-  // Start with the algebraic gross-up, then correct for Stripe's
-  // percentage-fee rounding. The rounded Stripe fee must never reduce
-  // the amount retained below wholesale cost plus the configured app fee.
-  let finalPriceCents = Math.ceil(
-    (targetNetCents + stripeFixedFeeCents) / (1 - stripeRate)
-  );
-  let estimatedStripeFeeCents =
-    Math.ceil(finalPriceCents * stripeRate) + stripeFixedFeeCents;
-  while (finalPriceCents - estimatedStripeFeeCents < targetNetCents) {
-    finalPriceCents += 1;
-    estimatedStripeFeeCents =
-      Math.ceil(finalPriceCents * stripeRate) + stripeFixedFeeCents;
+  const estimatedStripeFeeCents =
+    Math.ceil(retailPriceCents * stripeFeePercent / 100) + stripeFixedFeeCents;
+  const netAfterWholesaleAndStripeCents =
+    retailPriceCents - wholesaleCostCents - estimatedStripeFeeCents;
+  if (retailPriceCents < 50) {
+    throw new Error('DT One Retail price is below Stripe’s €0.50 minimum EUR charge.');
+  }
+  if (netAfterWholesaleAndStripeCents < feeCents) {
+    throw new Error('DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.');
   }
 
-  if (!Number.isSafeInteger(finalPriceCents) || finalPriceCents <= 0) {
-    throw new Error('Final price is outside the supported range.');
-  }
-  // Stripe's documented minimum card charge in EUR is €0.50.
-  if (finalPriceCents < 50) {
-    throw new Error('Final EUR payment is below Stripe’s €0.50 minimum charge.');
-  }
-
-  // Bonus is informational until its business rules
-  // and the operator's supported delivery amount
-  // have been confirmed.
   return {
     currency: 'EUR',
-    basePriceCents,
+    basePriceCents: retailPriceCents,
+    retailPriceCents,
+    wholesaleCostCents,
     feeCents,
     estimatedStripeFeeCents,
+    netAfterWholesaleAndStripeCents,
+    remainingProjectMarginCents: netAfterWholesaleAndStripeCents - feeCents,
     stripeFeePercent,
     stripeFixedFeeCents,
-    finalPriceCents,
+    finalPriceCents: retailPriceCents,
     bonusPercent,
-    formattedBasePrice: formatEuro(
-      basePriceCents
-    ),
+    formattedBasePrice: formatEuro(retailPriceCents),
     formattedFee: formatEuro(feeCents),
-    formattedFinalPrice: formatEuro(
-      finalPriceCents
-    ),
+    formattedFinalPrice: formatEuro(retailPriceCents),
   };
 }
 
@@ -942,9 +923,12 @@ async function getProductQuote(productId, country) {
       recipientAmount: product.localAmount,
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
+      retailPriceCents: price.retailPriceCents,
+      wholesaleCostCents: price.wholesaleCostCents,
       wholesaleCostConfigured: product.wholesalePriceCents !== null,
       feeCents: price.feeCents,
       estimatedStripeFeeCents: price.estimatedStripeFeeCents,
+      remainingProjectMarginCents: price.remainingProjectMarginCents,
       stripeFeePercent: price.stripeFeePercent,
       stripeFixedFeeCents: price.stripeFixedFeeCents,
       finalPriceCents: price.finalPriceCents,
@@ -1074,8 +1058,21 @@ app.get('/api/payment-currencies', async (req, res) => {
 
 // Map only known product-selection outcomes to client errors.
 // Database/configuration/calculation failures are service errors, not HTTP 404.
+function isRetailPricingUnavailableError(error) {
+  const message = String(error?.message || '');
+  return message.includes('DT One Retail price') ||
+    message.includes('verified DT One retail price') ||
+    message.includes('verified DT One wholesale price');
+}
+
 function classifyPricingQuoteError(error) {
   const message = String(error?.message || '');
+  if (isRetailPricingUnavailableError(error)) {
+    return {
+      statusCode: 409,
+      publicMessage: 'This product is not eligible for checkout at the current DT One Retail price.',
+    };
+  }
   if (message === 'Product not found.') {
     return { statusCode: 404, publicMessage: 'Product not found.' };
   }
@@ -1119,7 +1116,11 @@ app.get('/api/pricing/quote', async (req, res) => {
       recipientAmount: product.localAmount,
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
+      retailPriceCents: price.retailPriceCents,
+      wholesaleCostCents: price.wholesaleCostCents,
       feeCents: price.feeCents,
+      estimatedStripeFeeCents: price.estimatedStripeFeeCents,
+      remainingProjectMarginCents: price.remainingProjectMarginCents,
       finalPriceCents: price.finalPriceCents,
       formattedBasePrice: price.formattedBasePrice,
       formattedFee: price.formattedFee,
@@ -1399,6 +1400,12 @@ app.post('/api/payments/checkout', optionalCheckoutFirebaseAuth, async (req, res
     if (referralClientErrors.has(error.message)) {
       return res.status(400).json({ error: error.message });
     }
+    if (isRetailPricingUnavailableError(error)) {
+      return res.status(409).json({
+        code: 'DTONE_RETAIL_MARGIN_INSUFFICIENT',
+        error: 'This product is not eligible for checkout at the current DT One Retail price.',
+      });
+    }
 
     console.error(
       'Checkout creation failed:',
@@ -1436,18 +1443,19 @@ app.post('/api/admin/stripe-dtone/sandbox-checkout', express.json(), requireAdmi
     transactionOpen = true;
     const catalog = await client.query(
       `SELECT id, product_id, country, operator, amount, currency,
-              wholesale_price_eur_cents
+              price_eur_cents, wholesale_price_eur_cents
        FROM product_catalog
        WHERE product_id = 7194 AND country = 'AF'
          AND operator = 'ATOMA' AND amount = 115 AND currency = 'AFN'
        LIMIT 1`
     );
-    if (catalog.rowCount !== 1 || catalog.rows[0].wholesale_price_eur_cents == null) {
+    if (catalog.rowCount !== 1 || catalog.rows[0].price_eur_cents == null || catalog.rows[0].wholesale_price_eur_cents == null) {
       throw new Error('Expected ATOMA 115 AFN sandbox product with wholesale price was not found.');
     }
     const product = catalog.rows[0];
     const pricing = await getPricingSettings(client, 'AF');
     const price = calculateFinalPrice({
+      priceCents: Number(product.price_eur_cents),
       wholesalePriceCents: Number(product.wholesale_price_eur_cents),
     }, pricing);
 
@@ -4948,8 +4956,12 @@ app.post('/api/admin/catalog/:productId/refresh-prices', express.json(), require
     const providerAmount = Number(providerProduct.destination?.amount ?? providerProduct.benefits?.[0]?.amount?.base);
     const retailEur = Number(providerProduct.prices?.retail?.amount);
     const wholesaleEur = Number(providerProduct.prices?.wholesale?.amount);
+    const retailPriceCurrency = String(providerProduct.prices?.retail?.unit || '').trim().toUpperCase();
+    const wholesalePriceCurrency = String(providerProduct.prices?.wholesale?.unit || '').trim().toUpperCase();
     if (!providerCountry || !providerOperator || !Number.isFinite(providerAmount) || providerAmount <= 0 ||
-        !/^[A-Z]{3}$/.test(providerCurrency) || !Number.isFinite(retailEur) || retailEur <= 0 ||
+        !/^[A-Z]{3}$/.test(providerCurrency) || retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
+        !isExactEuroCentAmount(retailEur) || !isExactEuroCentAmount(wholesaleEur) ||
+        !Number.isFinite(retailEur) || retailEur <= 0 ||
         !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
       await client.query('ROLLBACK');
       return res.status(422).json({
@@ -5132,9 +5144,13 @@ app.post('/api/admin/catalog/:productId/import', requireAdmin, async (req, res) 
     const amountValue = rawAmount && typeof rawAmount === 'object' ? NaN : Number(rawAmount);
     const retailEur = Number(providerProduct.prices?.retail?.amount);
     const wholesaleEur = Number(providerProduct.prices?.wholesale?.amount);
+    const retailPriceCurrency = String(providerProduct.prices?.retail?.unit || '').trim().toUpperCase();
+    const wholesalePriceCurrency = String(providerProduct.prices?.wholesale?.unit || '').trim().toUpperCase();
     if (!country || !operator || !Number.isSafeInteger(amountValue) || amountValue <= 0 ||
-        !/^[A-Z]{3}$/.test(currency) || !Number.isFinite(retailEur) || retailEur <= 0 ||
-        !Number.isFinite(wholesaleEur) || wholesaleEur <= 0) {
+        !/^[A-Z]{3}$/.test(currency) || retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
+        !isExactEuroCentAmount(retailEur) || !isExactEuroCentAmount(wholesaleEur) ||
+        !Number.isFinite(retailEur) || retailEur <= 0 ||
+        !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
       return res.status(422).json({ imported: false, error: 'Provider product is missing a supported country, denomination, currency, retail price, or wholesale price.', productId });
     }
     if (currency !== countryCurrency(country)) {
@@ -5315,7 +5331,11 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       const amount = amountValue && typeof amountValue === 'object' ? NaN : Number(amountValue);
       const retailEur = Number(item?.prices?.retail?.amount);
       const wholesaleEur = Number(item?.prices?.wholesale?.amount);
+      const retailPriceCurrency = String(item?.prices?.retail?.unit || '').trim().toUpperCase();
+      const wholesalePriceCurrency = String(item?.prices?.wholesale?.unit || '').trim().toUpperCase();
       if (!operator || currency !== countryCurrency(country) || !Number.isSafeInteger(amount) || amount <= 0 ||
+          retailPriceCurrency !== 'EUR' || wholesalePriceCurrency !== 'EUR' ||
+          !isExactEuroCentAmount(retailEur) || !isExactEuroCentAmount(wholesaleEur) ||
           !Number.isFinite(retailEur) || retailEur <= 0 ||
           !Number.isFinite(wholesaleEur) || wholesaleEur <= 0 || retailEur < wholesaleEur) {
         rejected.push({ productId: String(item.id), reason: 'Missing or invalid operator, fixed denomination, country currency, retail EUR price, or wholesale EUR price.' });
@@ -5410,22 +5430,46 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       let pricingPreview = null;
       try {
         const pricing = await getPricingSettings(client, country);
-        const productPricePreviews = toInsert.map((product) => {
-          const quote = calculateFinalPrice({ wholesalePriceCents: product.wholesaleCents }, pricing);
-          return {
-            productId: product.productId,
-            operator: product.operator,
-            recipientAmount: product.amount,
-            recipientCurrency: product.currency,
-            wholesaleCostEur: Number((product.wholesaleCents / 100).toFixed(2)),
-            providerRetailPriceEur: Number((product.retailCents / 100).toFixed(2)),
-            appFeeEur: Number((quote.feeCents / 100).toFixed(2)),
-            estimatedStripeFeeEur: Number((quote.estimatedStripeFeeCents / 100).toFixed(2)),
-            estimatedCustomerPriceEur: Number((quote.finalPriceCents / 100).toFixed(2)),
-            estimatedCustomerPriceCents: quote.finalPriceCents,
-          };
-        });
-        const customerPrices = productPricePreviews.map((product) => product.estimatedCustomerPriceCents);
+        const productPricePreviews = await Promise.all(toInsert.map(async (product) => {
+          try {
+            const productPricing = await resolveProductPricing(
+              client, country, product.operator,
+              { wholesalePriceCents: product.wholesaleCents }, pricing
+            );
+            const quote = calculateFinalPrice({
+              priceCents: product.retailCents,
+              wholesalePriceCents: product.wholesaleCents,
+            }, productPricing);
+            return {
+              productId: product.productId,
+              operator: product.operator,
+              recipientAmount: product.amount,
+              recipientCurrency: product.currency,
+              wholesaleCostEur: Number((product.wholesaleCents / 100).toFixed(2)),
+              providerRetailPriceEur: Number((product.retailCents / 100).toFixed(2)),
+              appFeeEur: Number((quote.feeCents / 100).toFixed(2)),
+              estimatedStripeFeeEur: Number((quote.estimatedStripeFeeCents / 100).toFixed(2)),
+              estimatedCustomerPriceEur: Number((quote.finalPriceCents / 100).toFixed(2)),
+              estimatedCustomerPriceCents: quote.finalPriceCents,
+              eligibleForCheckout: true,
+              remainingProjectMarginEur: Number((quote.remainingProjectMarginCents / 100).toFixed(2)),
+            };
+          } catch (pricingError) {
+            return {
+              productId: product.productId,
+              operator: product.operator,
+              recipientAmount: product.amount,
+              recipientCurrency: product.currency,
+              wholesaleCostEur: Number((product.wholesaleCents / 100).toFixed(2)),
+              providerRetailPriceEur: Number((product.retailCents / 100).toFixed(2)),
+              eligibleForCheckout: false,
+              checkoutBlockReason: String(pricingError.message || 'Insufficient DT One retail margin.'),
+            };
+          }
+        }));
+        const customerPrices = productPricePreviews
+          .filter((product) => product.eligibleForCheckout === true)
+          .map((product) => product.estimatedCustomerPriceCents);
         pricingPreview = {
           paymentCurrency: 'EUR',
           appFeeEur: Number((pricing.feeCents / 100).toFixed(2)),
@@ -5434,7 +5478,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           estimatedCustomerPriceMinCents: customerPrices.length ? Math.min(...customerPrices) : null,
           estimatedCustomerPriceMaxCents: customerPrices.length ? Math.max(...customerPrices) : null,
           productPricePreviews,
-          note: 'Each candidate price is calculated from verified DT One wholesale EUR cost plus saved country fee and estimated Stripe fee. Preview only.',
+          eligibleCount: productPricePreviews.filter(product => product.eligibleForCheckout).length,
+          blockedCount: productPricePreviews.filter(product => product.eligibleForCheckout === false).length,
+          note: 'Eligible customer prices equal DT One Retail exactly. Stripe and configured PGNT/operator fees must fit inside the retail-to-wholesale margin. Preview only; blocked products cannot be checked out.',
         };
       } catch (_) {
         pricingPreview = {
@@ -6251,38 +6297,45 @@ app.get('/api/admin/catalog/:productId/pricing', requireAdmin, async (req, res) 
     const pricing = pricingResult.rows[0] || null;
     let customerPricePreview = null;
     let priceCalculationValid = false;
-    if (product.wholesale_price_eur_cents != null && pricing !== null) {
+    if (product.price_eur_cents != null && product.wholesale_price_eur_cents != null && pricing !== null) {
       try {
+        const basePricing = {
+          feeCents: Number(pricing.fee_eur_cents),
+          bonusPercent: Number(pricing.bonus_percent),
+          stripeFeePercent: Number(pricing.stripe_fee_percent),
+          stripeFixedFeeCents: Number(pricing.stripe_fixed_fee_cents),
+        };
+        const productPricing = await resolveProductPricing(
+          pool, product.country, product.operator,
+          { wholesalePriceCents: Number(product.wholesale_price_eur_cents) }, basePricing
+        );
         const preview = calculateFinalPrice(
           {
+            priceCents: Number(product.price_eur_cents),
             wholesalePriceCents: Number(product.wholesale_price_eur_cents),
           },
-          {
-            feeCents: Number(pricing.fee_eur_cents),
-            bonusPercent: Number(pricing.bonus_percent),
-            stripeFeePercent: Number(pricing.stripe_fee_percent),
-            stripeFixedFeeCents: Number(pricing.stripe_fixed_fee_cents),
-          }
+          productPricing
         );
-        priceCalculationValid = Number.isSafeInteger(preview.finalPriceCents) &&
-          preview.finalPriceCents > 0 &&
-          Number.isSafeInteger(preview.basePriceCents) &&
-          preview.basePriceCents > 0;
-        const catalogRetailPriceCents = Number(product.price_eur_cents);
+        priceCalculationValid = true;
         customerPricePreview = {
           currency: 'EUR',
           estimatedCustomerPriceEur: Number((preview.finalPriceCents / 100).toFixed(2)),
           estimatedCustomerPriceCents: preview.finalPriceCents,
-          catalogRetailPriceEur: Number((catalogRetailPriceCents / 100).toFixed(2)),
-          calculatedPriceMinusCatalogRetailEur: Number(((preview.finalPriceCents - catalogRetailPriceCents) / 100).toFixed(2)),
-          catalogRetailPriceMatchesCalculatedPrice: Number.isSafeInteger(catalogRetailPriceCents) && catalogRetailPriceCents === preview.finalPriceCents,
-          wholesaleCostEur: Number((preview.basePriceCents / 100).toFixed(2)),
+          catalogRetailPriceEur: Number((preview.retailPriceCents / 100).toFixed(2)),
+          calculatedPriceMinusCatalogRetailEur: Number(((preview.finalPriceCents - preview.retailPriceCents) / 100).toFixed(2)),
+          catalogRetailPriceMatchesCalculatedPrice: preview.retailPriceCents === preview.finalPriceCents,
+          wholesaleCostEur: Number((preview.wholesaleCostCents / 100).toFixed(2)),
           appFeeEur: Number((preview.feeCents / 100).toFixed(2)),
           estimatedStripeFeeEur: Number((preview.estimatedStripeFeeCents / 100).toFixed(2)),
-          note: 'Checkout price is calculated from verified wholesale cost + app fee + estimated Stripe fees. catalogRetailPriceEur is a separate catalog value; any difference must be reviewed before product activation. Preview only; no payment is performed.',
+          remainingProjectMarginEur: Number((preview.remainingProjectMarginCents / 100).toFixed(2)),
+          eligibleForCheckout: true,
+          note: 'Customer charge equals DT One Retail exactly. Stripe and configured PGNT/operator fees fit within the retail-to-wholesale margin. Preview only; no payment is performed.',
         };
       } catch (previewError) {
-        customerPricePreview = { error: 'Could not calculate customer price preview from the saved settings.' };
+        customerPricePreview = {
+          eligibleForCheckout: false,
+          error: String(previewError.message || 'Could not calculate customer price preview from the saved settings.'),
+        };
       }
     }
     const normalizedProductCountry = normalizeCountry(product.country);
@@ -6489,14 +6542,8 @@ app.put('/api/admin/pricing/:country', requireAdmin, async (req, res) => {
   const stripeFeePercent = Number(body.stripeFeePercent);
   const stripeFixedFeeCents = Number(body.stripeFixedFeeCents);
 
-  if (
-    !Number.isSafeInteger(feeCents) ||
-    feeCents < 0 ||
-    feeCents > 100000
-  ) {
-    return res.status(400).json({
-      error: 'feeEurCents must be an integer from 0 to 100000.',
-    });
+  if (!Number.isSafeInteger(feeCents) || feeCents < 0 || feeCents > 100000) {
+    return res.status(400).json({ error: 'feeEurCents must be an integer from 0 to 100000.' });
   }
 
   if (!Number.isFinite(localCurrencyPerEur) || localCurrencyPerEur <= 0 || localCurrencyPerEur > 1000000) {

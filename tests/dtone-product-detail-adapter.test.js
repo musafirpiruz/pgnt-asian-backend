@@ -116,3 +116,17 @@ test('normalizes DT One ranged amount objects using their min and max values', (
   assert.equal(row.wholesalePriceEur, '0.5 - 66.33');
   assert.equal(row.retailPriceEur, '0.56 - 73.7');
 });
+
+
+test('preserves raw DT One EUR price precision for the strict pricing evaluator', () => {
+  const fractional = {
+    ...detail,
+    prices: {
+      wholesale: { amount: 4.171, unit: 'EUR' },
+      retail: { amount: 4.641, unit: 'EUR' },
+    },
+  };
+  const row = normalizeDtOneProductDetail(fractional, '12345', { AFG: 'AF' });
+  assert.equal(row.wholesalePriceEur, '4.171');
+  assert.equal(row.retailPriceEur, '4.641');
+});

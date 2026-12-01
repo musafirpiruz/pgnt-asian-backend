@@ -24,7 +24,7 @@ test('checkout validation accepts a stable operator key without requiring a loca
 });
 
 test('registry product resolution uses server-side verified mapping and parameterized stable key', () => {
-  const resolver = section('async function getProduct(', '// Calculate the final customer price.');
+  const resolver = section('async function getProduct(', '// Apply an explicitly configured operator fee on top of the country fee.');
   for (const token of [
     'country_operator_products', 'product_catalog', 'country_registry',
     'o.operator_key = $2', 'cop.verified_at IS NOT NULL',
