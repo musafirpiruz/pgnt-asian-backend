@@ -1201,6 +1201,7 @@ app.get('/api/pricing/quote', async (req, res) => {
       operator: product.name,
       recipientCurrency: product.currency,
       recipientAmount: product.localAmount,
+      productBenefits: product.provider_benefits || [],
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
       retailPriceCents: price.retailPriceCents,
@@ -5488,7 +5489,8 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
             [existing.provider_benefits, product.providerBenefits, value => JSON.stringify(value || [])],
           ];
           const metadataCompatible = metadataValues.every(([oldValue, newValue, normalize]) =>
-            oldValue == null || normalize(oldValue) === normalize(newValue));
+            oldValue == null || (Array.isArray(oldValue) && oldValue.length === 0) ||
+            normalize(oldValue) === normalize(newValue));
           const metadataMissing = metadataValues.some(([oldValue]) => oldValue == null || String(oldValue).trim() === '' || (Array.isArray(oldValue) && oldValue.length === 0));
           if (identityMatches && metadataCompatible && existing.active === false && metadataMissing) {
             metadataUpdates.push(product);
