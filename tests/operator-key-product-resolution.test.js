@@ -38,7 +38,8 @@ test('registry product resolution uses server-side verified mapping and paramete
 test('operator-specific surcharge is added to, not substituted for, the country PGNT fee', () => {
   const pricing = section('// Optional operator-specific surcharge is kept separate from the country fee.', '// Get a quote using server-side product and pricing data.');
   assert.match(pricing, /const operatorSurchargeCents = fixed \+ Math\.ceil\(wholesale \* percent \/ 100\)/);
-  assert.match(pricing, /requireNonNegativeInteger\(pricing\.feeCents, 'country PGNT app fee'\) \+ operatorSurchargeCents/);
+  assert.match(pricing, /const appFeeCents = requireNonNegativeInteger\(pricing\.feeCents, 'country PGNT app fee'\)/);
+  assert.match(pricing, /const totalFeeCents = appFeeCents \+ operatorSurchargeCents/);
 });
 
 test('quote and checkout both pass operatorKey to the same server resolver', () => {
