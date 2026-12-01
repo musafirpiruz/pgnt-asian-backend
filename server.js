@@ -19,6 +19,7 @@ const { parseRangedProductCapability, isValidRangedDestinationAmount } = require
 const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('./catalog-auto-verification');
 const { isValidDestinationAmount } = require('./destination-amount-policy');
 const { classifyDtOneMobileProduct } = require('./dtone-mobile-product');
+const { registerDtOneMasterPriceRefreshRoutes } = require('./dtone-master-price-refresh');
 
 const app = express();
 
@@ -3299,6 +3300,16 @@ require('./dtone-master-workbook-reconciliation-routes').registerDtOneMasterWork
   dtoneApiBaseUrl: DTONE_API_BASE_URL,
   dtoneApiBaseUrlExplicit: Boolean(process.env.DTONE_API_BASE_URL),
   getDtOneAuthHeader,
+});
+
+registerDtOneMasterPriceRefreshRoutes({
+  app,
+  express,
+  pool,
+  requireAdmin,
+  getPricingSettings,
+  resolveProductPricing,
+  calculateFinalPrice,
 });
 
 // Firebase Admin verifies ID tokens only. SMS delivery remains client-side
