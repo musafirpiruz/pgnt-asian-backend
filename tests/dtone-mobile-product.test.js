@@ -50,7 +50,7 @@ test('classifies Mobile/Bundle products only when DATA benefit is present', () =
   // Product tags alone must never establish a data entitlement.
   const tagOnly = classifyDtOneMobileProduct(product({
     name: '5 GB 30 Days',
-    service: { id: 1, name: 'Mobile', subservice: { id: 13, name: 'Data' } },
+    service: { id: 1, name: 'Mobile', subservice: { id: 12, name: 'Bundle' } },
     tags: ['DATA'],
     benefits: [{ type: 'CREDITS', unit: 'AFN' }],
   }));
