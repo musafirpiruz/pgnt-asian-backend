@@ -102,3 +102,68 @@ test('rejects a workbook whose content hash is not the approved official master 
     /SHA-256 does not match the approved official master catalog/
   );
 });
+
+
+async function makeLatestExportWorkbook() {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('All_Products');
+  sheet.addRow(REQUIRED_HEADERS);
+  const counts = [
+    ['Afghanistan', 542, 'AFN'],
+    ['Pakistan', 803, 'PKR'],
+    ['India', 248, 'INR'],
+    ['Bangladesh', 487, 'BDT'],
+  ];
+  let id = 500000;
+  for (const [country, count, currency] of counts) {
+    for (let index = 0; index < count; index += 1) {
+      sheet.addRow([
+        id++,
+        'Latest DT One product ' + id,
+        country,
+        'Test operator',
+        'Mobile',
+        '',
+        'FIXED_VALUE_RECHARGE',
+        currency,
+        100,
+        0.50,
+        0.60,
+      ]);
+    }
+  }
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+test('parses the approved latest four-country DT One export with 2,080 rows', async () => {
+  const buffer = await makeLatestExportWorkbook();
+  const parsed = await parseOfficialMasterWorkbook(
+    buffer,
+    'PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT.xlsx',
+    crypto.createHash('sha256').update(buffer).digest('hex')
+  );
+  assert.equal(parsed.rowCount, 2080);
+  assert.deepEqual(parsed.countryCounts, {
+    Afghanistan: 542,
+    Pakistan: 803,
+    India: 248,
+    Bangladesh: 487,
+  });
+  assert.equal(parsed.sourceKind, 'latest_dtone_four_country_export');
+});
+
+test('rejects a latest export with altered country counts', async () => {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('All_Products');
+  sheet.addRow(REQUIRED_HEADERS);
+  for (let index = 0; index < 2080; index += 1) {
+    const country = index < 542 ? 'Afghanistan' : index < 1345 ? 'Pakistan' : index < 1593 ? 'India' : 'Bangladesh';
+    const currency = { Afghanistan: 'AFN', Pakistan: 'PKR', India: 'INR', Bangladesh: 'BDT' }[country];
+    sheet.addRow([700000 + index, 'Product ' + index, country, 'Operator', 'Mobile', '', 'FIXED_VALUE_RECHARGE', currency, 100, 0.5, 0.6]);
+  }
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+  await assert.rejects(
+    () => parseOfficialMasterWorkbook(buffer, 'PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT.xlsx', crypto.createHash('sha256').update(buffer).digest('hex')),
+    /Unexpected Bangladesh product count/
+  );
+});
