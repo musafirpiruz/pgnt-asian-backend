@@ -9,9 +9,11 @@ const vm = require('node:vm');
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 
 function loadClassifier() {
-  const match = server.match(/function classifyPricingQuoteError\(error\) \{[\s\S]*?\n\}/);
+  const helper = server.match(/function isRetailPricingUnavailableError\\(error\\) \\{[\\s\\S]*?\\n\\}/);
+  const match = server.match(/function classifyPricingQuoteError\\(error\\) \\{[\\s\\S]*?\\n\\}/);
+  assert.ok(helper, 'retail pricing error helper must exist');
   assert.ok(match, 'pricing quote error classifier must exist');
-  return vm.runInNewContext(`(${match[0]})`);
+  return vm.runInNewContext(`(() => { ${helper[0]} return (${match[0]}); })()`);
 }
 
 test('pricing quote returns 404 only when the requested catalog product does not exist', () => {
@@ -29,6 +31,13 @@ test('pricing quote reports unavailable or ambiguous catalog selections as confl
     classify(new Error('Product selection is ambiguous; select a verified operator product.')).statusCode,
     409,
   );
+});
+
+test('insufficient DT One retail margin is reported as a product conflict', () => {
+  const classify = loadClassifier();
+  const result = classify(new Error('DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.'));
+  assert.equal(result.statusCode, 409);
+  assert.equal(result.publicMessage, 'This product is not eligible for checkout at the current DT One Retail price.');
 });
 
 test('database, settings, mapping and calculation errors are not mislabeled as 404', () => {
