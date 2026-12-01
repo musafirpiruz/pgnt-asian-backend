@@ -67,7 +67,7 @@ test('provider benefits migration is additive and preserves existing product act
 
 test('Flutter exposes Airtime and Internet service choices and loads only server catalog products', () => {
   assert.match(flutter, /selectedServiceCategory = 'AIRTIME'/);
-  assert.match(flutter, /selectedServiceCategory = 'INTERNET'/);
+  assert.match(flutter, /serviceButton\('INTERNET'/);
   assert.match(flutter, /category': 'INTERNET'/);
   assert.match(flutter, /catalogProductId/);
   assert.match(flutter, /_internetBenefitSummary/);
