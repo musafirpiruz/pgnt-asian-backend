@@ -83,8 +83,8 @@ test('catalog price discrepancy is explicitly reported and cannot be mistaken fo
   assert.match(route, /catalogRetailPriceEur/);
   assert.match(route, /calculatedPriceMinusCatalogRetailEur/);
   assert.match(route, /catalogRetailPriceMatchesCalculatedPrice/);
-  assert.match(route, /catalogRetailPriceEur is a separate catalog value/);
-  assert.match(route, /any difference must be reviewed before product activation/);
+  assert.match(route, /Customer charge equals DT One Retail exactly/);
+  assert.match(route, /remainingProjectMarginEur/);
 });
 
 
