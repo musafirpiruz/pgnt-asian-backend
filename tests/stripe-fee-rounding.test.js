@@ -15,7 +15,7 @@ test('grosses up the minimum customer charge to cover wholesale, Stripe and PGNT
   assert.equal(result.retailPriceCents, 268);
   assert.equal(result.wholesaleCostCents, 189);
   assert.equal(result.estimatedStripeFeeCents, 30);
-  assert.equal(result.netAfterWholesaleAndStripeCents, 238);
+  assert.equal(result.netAfterWholesaleAndStripeCents, 49);
   assert.equal(result.remainingProjectMarginCents, 0);
   assert.equal(result.finalPriceCents, 268);
   assert.equal(result.basePriceCents, 189);
