@@ -837,6 +837,9 @@ function calculateFinalPrice(product, pricing) {
     product.wholesalePriceCents,
     'verified DT One wholesale price in EUR cents'
   );
+  if (retailPriceCents < wholesaleCostCents) {
+    throw new Error('DT One Retail reference price is below the verified Wholesale cost.');
+  }
   const feeCents = requireNonNegativeInteger(pricing.feeCents, 'fee');
   const bonusPercent = Number(pricing.bonusPercent);
   if (!Number.isFinite(bonusPercent) || bonusPercent < 0 || bonusPercent > 100) {
