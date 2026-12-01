@@ -6520,6 +6520,10 @@ app.put('/api/admin/pricing/:country', requireAdmin, async (req, res) => {
   const stripeFeePercent = Number(body.stripeFeePercent);
   const stripeFixedFeeCents = Number(body.stripeFixedFeeCents);
 
+  if (!Number.isSafeInteger(feeCents) || feeCents < 0 || feeCents > 100000) {
+    return res.status(400).json({ error: 'feeEurCents must be an integer from 0 to 100000.' });
+  }
+
   if (!Number.isFinite(localCurrencyPerEur) || localCurrencyPerEur <= 0 || localCurrencyPerEur > 1000000) {
     return res.status(400).json({ error: 'localCurrencyPerEur must be a positive number no greater than 1000000.' });
   }
