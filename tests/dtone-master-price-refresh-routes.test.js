@@ -12,22 +12,22 @@ const adminPage = fs.readFileSync(path.join(__dirname, '..', 'admin-dtone-master
 
 test('bulk price refresh requires completed pinned 2,080-product report', () => {
   assert.match(source, /status !== 'completed'/);
-  assert.match(source, /total_products\\) !== 2080/);
+  assert.match(source, /total_products\) !== 2080/);
   assert.match(source, /LATEST_EXPORT_SHA256/);
 });
 
 test('one sample approval is scoped to exact country, operator, service and subservice', () => {
   assert.match(source, /price-refresh-approve-network/);
   assert.match(source, /sampleProductId/);
-  assert.match(source, /canonicalOperator\\(item\\.country, item\\.operator\\) === groupOperator/);
-  assert.match(source, /String\\(item\\.service \\|\\| ''\\) === String\\(sample\\.service \\|\\| ''\\)/);
-  assert.match(source, /String\\(item\\.subservice \\|\\| ''\\) === String\\(sample\\.subservice \\|\\| ''\\)/);
+  assert.match(source, /canonicalOperator\(item\.country, item\.operator\) === groupOperator/);
+  assert.match(source, /String\(item\.service \|\| ''\) === String\(sample\.service \|\| ''\)/);
+  assert.match(source, /String\(item\.subservice \|\| ''\) === String\(sample\.subservice \|\| ''\)/);
   assert.match(source, /dtone_network_price_approvals/);
 });
 
 test('network approval requires a margin-safe sample and applies only margin_ok products in its group', () => {
-  assert.match(source, /item\\.marginStatus === 'margin_ok'/);
-  assert.match(source, /candidate\\.marginStatus === 'margin_ok'/);
+  assert.match(source, /item\.marginStatus === 'margin_ok'/);
+  assert.match(source, /candidate\.marginStatus === 'margin_ok'/);
   assert.match(source, /groupCandidates/);
   assert.match(source, /margin_blocked/);
   assert.match(source, /unverified/);
@@ -35,10 +35,10 @@ test('network approval requires a margin-safe sample and applies only margin_ok 
 
 test('network price update remains disabled-only and never changes activation', () => {
   const update = source.slice(source.indexOf('UPDATE product_catalog'), source.indexOf('RETURNING id', source.indexOf('UPDATE product_catalog')));
-  assert.match(update, /price_eur_cents = \\$1/);
-  assert.match(update, /wholesale_price_eur_cents = \\$2/);
+  assert.match(update, /price_eur_cents = \$1/);
+  assert.match(update, /wholesale_price_eur_cents = \$2/);
   const setClause = update.slice(update.indexOf('SET'), update.indexOf('WHERE'));
-  assert.doesNotMatch(setClause, /active\\s*=/);
+  assert.doesNotMatch(setClause, /active\s*=/);
   assert.match(source, /active = FALSE/);
   assert.match(source, /productActivationChanged: false/);
   assert.match(source, /paymentsCreated: false/);
@@ -64,6 +64,6 @@ test('network approvals and every individual price correction are auditable', ()
   assert.match(source, /dtone_network_price_approvals/);
   assert.match(migrations, /042_dtone_network_price_approvals/);
   const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '042_dtone_network_price_approvals.sql'), 'utf8');
-  assert.match(migration, /UNIQUE \\(run_id, country_code, operator_key, service_name, subservice_name\\)/);
+  assert.match(migration, /UNIQUE \(run_id, country_code, operator_key, service_name, subservice_name\)/);
   assert.match(migration, /sample_product_id/);
 });
