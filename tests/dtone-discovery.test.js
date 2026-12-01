@@ -153,10 +153,10 @@ test('automatic country catalog preview calculates customer EUR pricing for ever
   const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
   const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
   const route = server.slice(start, end);
-  assert.match(route, /const productPricePreviews = await Promise\\.all\\(toInsert\\.map/);
-  assert.match(route, /priceCents: product\\.retailCents/);
-  assert.match(route, /eligibleForCheckout: true/);
-  assert.match(route, /eligibleForCheckout: false/);
+  assert.ok(route.includes('const productPricePreviews = await Promise.all(toInsert.map'));
+  assert.ok(route.includes('priceCents: product.retailCents'));
+  assert.ok(route.includes('eligibleForCheckout: true'));
+  assert.ok(route.includes('eligibleForCheckout: false'));
   assert.match(route, /wholesaleCostEur:/);
   assert.match(route, /providerRetailPriceEur:/);
   assert.match(route, /estimatedStripeFeeEur:/);
