@@ -178,9 +178,11 @@ function registerDtOneMasterPriceRefreshRoutes({
           marginError = String(error?.message || 'Pricing margin could not be verified.').slice(0, 180);
         }
         candidates.push({
-          productId: item.product_id,
-          country: item.expected.country,
+          productId: String(item.product_id),
+          country: String(item.expected.country || '').toUpperCase(),
           operator: item.expected.operator,
+          service: item.expected.service,
+          subservice: item.expected.subservice,
           previousRetailCents: Number(decision.catalog.price_eur_cents),
           previousWholesaleCents: Number(decision.catalog.wholesale_price_eur_cents),
           providerRetailCents: decision.retailCents,
@@ -190,12 +192,46 @@ function registerDtOneMasterPriceRefreshRoutes({
         });
       }
     }
+    const approvalGroups = new Map();
+    for (const candidate of candidates) {
+      const key = [
+        candidate.country,
+        canonicalOperator(candidate.country, candidate.operator),
+        String(candidate.service || ''),
+        String(candidate.subservice || ''),
+      ].join('|');
+      if (!approvalGroups.has(key)) {
+        approvalGroups.set(key, {
+          groupKey: key,
+          country: candidate.country,
+          operator: canonicalOperator(candidate.country, candidate.operator),
+          service: candidate.service,
+          subservice: candidate.subservice,
+          eligibleCount: 0,
+          marginBlockedCount: 0,
+          unverifiedCount: 0,
+          sampleProductId: null,
+          productIds: [],
+        });
+      }
+      const group = approvalGroups.get(key);
+      if (candidate.marginStatus === 'margin_ok') {
+        group.eligibleCount += 1;
+        group.productIds.push(candidate.productId);
+        if (!group.sampleProductId) group.sampleProductId = candidate.productId;
+      } else if (candidate.marginStatus === 'margin_blocked') {
+        group.marginBlockedCount += 1;
+      } else {
+        group.unverifiedCount += 1;
+      }
+    }
     return {
       runId: plan.run.id,
       status: 'preview',
       totalMismatchItems: plan.rows.length,
       counts,
       candidates,
+      approvalGroups: [...approvalGroups.values()],
       safeToApply: candidates.length > 0,
       productActivationChanged: false,
       pricingSettingsChanged: false,
@@ -223,23 +259,17 @@ function registerDtOneMasterPriceRefreshRoutes({
     }
   });
 
-  app.post('/api/admin/dtone/master-reconciliation/runs/:runId/price-refresh-apply', express.json(), requireAdmin, async (req, res) => {
+  app.post('/api/admin/dtone/master-reconciliation/runs/:runId/price-refresh-approve-network', express.json(), requireAdmin, async (req, res) => {
     if (!/^[0-9a-f-]{36}$/i.test(String(req.params.runId || ''))) {
       return res.status(400).json({ error: 'Invalid reconciliation run ID.' });
     }
-    if (req.body?.confirmPriceRefresh !== true) {
-      return res.status(400).json({ confirmationRequired: true, error: 'Explicit price refresh confirmation is required.' });
+    if (req.body?.confirmNetworkPriceRefresh !== true) {
+      return res.status(400).json({ confirmationRequired: true, error: 'Explicit network price approval is required.' });
     }
-    const requestedIds = req.body?.productIds;
-    if (!Array.isArray(requestedIds) || requestedIds.length < 1 || requestedIds.length > 2080 ||
-        requestedIds.some((id) => !/^[0-9]+$/.test(String(id))) ||
-        new Set(requestedIds.map(String)).size !== requestedIds.length) {
-      return res.status(400).json({
-        error: 'Select one or more exact Product IDs for explicit admin approval.',
-        approvalRequiredPerProduct: true,
-      });
+    const sampleProductId = String(req.body?.sampleProductId || '');
+    if (!/^[0-9]+$/.test(sampleProductId)) {
+      return res.status(400).json({ error: 'Provide one exact eligible sample Product ID for this network.' });
     }
-    const selectedIds = new Set(requestedIds.map(String));
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -253,25 +283,49 @@ function registerDtOneMasterPriceRefreshRoutes({
         return res.status(409).json({ error: 'Only a completed 2,080-product DT One verification run can be used.' });
       }
       const preview = await buildPreview(plan, client);
-      const applied = [];
-      const skipped = { ...preview.counts };
-      const eligibleById = new Map(preview.candidates.map((candidate) => [String(candidate.productId), candidate]));
-      const notEligible = [...selectedIds].filter((id) => !eligibleById.has(id));
-      if (notEligible.length) {
+      const sample = preview.candidates.find((item) =>
+        String(item.productId) === sampleProductId && item.marginStatus === 'margin_ok'
+      );
+      if (!sample) {
         await client.query('ROLLBACK');
-        return res.status(409).json({
-          error: 'One or more selected products are no longer eligible. Refresh the preview before approving.',
-          notEligibleProductIds: notEligible,
-          approvalRequiredPerProduct: true,
-        });
+        return res.status(409).json({ error: 'The sample product is no longer eligible or does not meet the Stripe + PGNT margin requirements.' });
       }
-      for (const candidate of preview.candidates) {
-        if (!selectedIds.has(String(candidate.productId))) continue;
-        if (candidate.marginStatus === 'margin_blocked' || candidate.marginStatus === 'unverified') {
-          // Prices are still corrected to provider truth; the existing checkout
-          // margin guard keeps these disabled products unpurchasable.
-        }
-        const item = plan.rows.find((row) => row.product_id === candidate.productId);
+      const groupOperator = canonicalOperator(sample.country, sample.operator);
+      const groupCandidates = preview.candidates.filter((item) =>
+        item.marginStatus === 'margin_ok' &&
+        item.country === sample.country &&
+        canonicalOperator(item.country, item.operator) === groupOperator &&
+        String(item.service || '') === String(sample.service || '') &&
+        String(item.subservice || '') === String(sample.subservice || '')
+      );
+      if (!groupCandidates.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'No eligible products remain in this exact network/service group.' });
+      }
+      await client.query(
+        `INSERT INTO dtone_network_price_approvals
+           (run_id, country_code, operator_key, service_name, subservice_name, sample_product_id, approved_product_count)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (run_id, country_code, operator_key, service_name, subservice_name)
+         DO UPDATE SET sample_product_id = EXCLUDED.sample_product_id,
+                       approved_product_count = EXCLUDED.approved_product_count,
+                       approved_at = NOW()`,
+        [req.params.runId, sample.country, groupOperator, sample.service, sample.subservice,
+          sampleProductId, groupCandidates.length]
+      );
+      const applied = [];
+      const skipped = { margin_blocked: preview.candidates.filter((x) =>
+        x.country === sample.country && canonicalOperator(x.country, x.operator) === groupOperator &&
+        String(x.service || '') === String(sample.service || '') &&
+        String(x.subservice || '') === String(sample.subservice || '') && x.marginStatus === 'margin_blocked').length,
+        unverified: preview.candidates.filter((x) =>
+        x.country === sample.country && canonicalOperator(x.country, x.operator) === groupOperator &&
+        String(x.service || '') === String(sample.service || '') &&
+        String(x.subservice || '') === String(sample.subservice || '') && x.marginStatus === 'unverified').length,
+      };
+      for (const candidate of groupCandidates) {
+        const item = plan.rows.find((row) => String(row.product_id) === String(candidate.productId));
+        if (!item) continue;
         const decision = classifyPriceRefreshItem(item, item.catalogRows);
         if (decision.status !== 'eligible') continue;
         const updated = await client.query(
@@ -307,23 +361,23 @@ function registerDtOneMasterPriceRefreshRoutes({
       return res.json({
         applied: true,
         runId: req.params.runId,
+        approvalMode: 'network_sample_approval',
+        approvedNetwork: { country: sample.country, operator: groupOperator, service: sample.service, subservice: sample.subservice },
+        sampleProductId,
         updatedProducts: applied.length,
         updatedProductIds: applied,
-        selectedForApproval: [...selectedIds],
-        approvalMode: selectedIds.size === 1 ? 'single_product' : 'explicitly_selected_products',
-        approvalRequiredPerProduct: true,
+        eligibleProductsInGroup: groupCandidates.length,
         skipped,
-        pricesFrom: 'verified DT One provider detail responses in the completed read-only run',
         productActivationChanged: false,
         pricingSettingsChanged: false,
         paymentsCreated: false,
         topupsCreated: false,
-        note: 'Only disabled, exact-identity fixed Mobile products were updated. Margin-blocked products remain disabled and checkout remains fail-closed.',
+        note: 'One admin approval authorizes only this exact country/operator/service/subservice group. Only margin_ok disabled products were price-corrected; margin-blocked or unverified products remain unchanged and disabled. No product was activated.',
       });
     } catch (error) {
       try { await client.query('ROLLBACK'); } catch (_) {}
-      console.error('DT One bulk price refresh failed:', error.message);
-      return res.status(500).json({ applied: false, error: 'Could not safely apply DT One provider prices.' });
+      console.error('DT One network price approval failed:', error.message);
+      return res.status(500).json({ applied: false, error: 'Could not safely approve and refresh this DT One network group.' });
     } finally {
       client.release();
     }
