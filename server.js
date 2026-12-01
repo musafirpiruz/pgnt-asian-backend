@@ -5465,7 +5465,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
     const client = await pool.connect();
     try {
       const existingProducts = await client.query(
-        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, service_name, subservice_id, subservice_name, product_type, customer_category, provider_benefits FROM product_catalog'
+        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, service_name, subservice_id, subservice_name, product_type, customer_category, provider_benefits, provider_validity FROM product_catalog'
       );
       const existingById = new Map(existingProducts.rows.map(row => [String(row.product_id), row]));
       const existingDenominations = existingProducts.rows.filter(row => String(row.country).trim() === country);
@@ -5494,6 +5494,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
             [existing.product_type, product.productType, value => String(value || '').toUpperCase()],
             [existing.customer_category, product.customerCategory, value => String(value || '').toUpperCase()],
             [existing.provider_benefits, product.providerBenefits, value => JSON.stringify(value || [])],
+            [existing.provider_validity, product.providerValidity, value => JSON.stringify(value || null)],
           ];
           const metadataCompatible = metadataValues.every(([oldValue, newValue, normalize]) =>
             oldValue == null || (Array.isArray(oldValue) && oldValue.length === 0) ||
