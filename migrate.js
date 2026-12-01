@@ -904,8 +904,11 @@ async function runMigration() {
       { version: "029_dtone_mobile_product_metadata", file: "029_dtone_mobile_product_metadata.sql" },
       // Existing DT One master reconciliation is staging-only; keep it after current 029.
       { version: "037_dtone_master_reconciliation_staging", file: "037_dtone_master_reconciliation_staging.sql" },
+      { version: "038_dtone_master_reconciliation_2080_total", file: "038_dtone_master_reconciliation_2080_total.sql" },
       { version: "039_dtone_provider_benefits", file: "039_dtone_provider_benefits.sql" },
       { version: "040_dtone_provider_validity", file: "040_dtone_provider_validity.sql" },
+      { version: "041_dtone_catalog_price_refresh_audit", file: "041_dtone_catalog_price_refresh_audit.sql" },
+      { version: "042_dtone_network_price_approvals", file: "042_dtone_network_price_approvals.sql" },
     ];
     for (const migration of canonicalCountryMigrations) {
       const applied = await client.query(
