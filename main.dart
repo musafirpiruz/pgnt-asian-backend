@@ -1417,6 +1417,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
 
   final TextEditingController phoneController =
       TextEditingController();
+  final TextEditingController callNumberController = TextEditingController();
   final TextEditingController customAmountController = TextEditingController();
   static const String _pendingReferralTokenKey = 'pgnt_pending_referral_token_v1';
   late final AppLinks _appLinks;
@@ -1762,6 +1763,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
   void dispose() {
     _referralLinkSubscription?.cancel();
     phoneController.dispose();
+    callNumberController.dispose();
     customAmountController.dispose();
     supportSubjectController.dispose();
     supportMessageController.dispose();
@@ -2088,37 +2090,43 @@ class _PgntHomePageState extends State<PgntHomePage> {
           buildHome(),
           buildHistory(),
           buildWallet(),
+          buildCall(),
           buildSupport(),
           buildProfile(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        backgroundColor: cream,
-        indicatorColor: gold.withValues(alpha: 0.35),
-        selectedIndex: selectedTab >= 4 ? 0 : selectedTab,
+        backgroundColor: Colors.white,
+        indicatorColor: gold.withValues(alpha: 0.30),
+        selectedIndex: selectedTab >= 5 ? 0 : selectedTab,
         onDestinationSelected: (index) {
           setState(() => selectedTab = index);
         },
-        destinations: [
+        destinations: const [
           NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            selectedIcon: const Icon(Icons.home),
-            label: t('home'),
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.receipt_long_outlined),
-            selectedIcon: const Icon(Icons.receipt_long),
-            label: t('history'),
+            icon: Icon(Icons.confirmation_number_outlined),
+            selectedIcon: Icon(Icons.confirmation_number),
+            label: 'Ticket',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: const Icon(Icons.account_balance_wallet),
-            label: t('wallet'),
+            icon: Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: Icon(Icons.account_balance_wallet),
+            label: 'Wallet',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.support_agent_outlined),
-            selectedIcon: const Icon(Icons.support_agent),
-            label: t('support'),
+            icon: Icon(Icons.call_outlined),
+            selectedIcon: Icon(Icons.call),
+            label: 'Call',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.support_agent_outlined),
+            selectedIcon: Icon(Icons.support_agent),
+            label: 'Help',
           ),
         ],
       ),
@@ -2128,49 +2136,86 @@ class _PgntHomePageState extends State<PgntHomePage> {
   Widget buildHome() {
     return SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
         children: [
-          const PgntBrandHeader(
-            subtitle: 'Mobile Recharge • Wallet • Support',
-          ),
-          const SizedBox(height: 18),
-          buildWelcomeCard(),
-          const SizedBox(height: 18),
-          _buildStepHeader(1, t('selectCountry')),
+          _buildScreenshotHeader(),
+          const SizedBox(height: 16),
+          _buildStepHeader(1, 'Country'),
           buildCountrySelector(),
-          const SizedBox(height: 18),
-          _buildStepHeader(2, 'Service / خدمت'),
+          const SizedBox(height: 14),
           buildServiceSelector(),
           const SizedBox(height: 18),
-          _buildStepHeader(3, t('phone')),
+          _buildStepHeader(2, t('phone')),
           buildPhoneField(),
-          const SizedBox(height: 18),
-          _buildStepHeader(4, t('selectOperator')),
+          const SizedBox(height: 16),
+          _buildStepHeader(3, 'Network'),
           buildOperatorSelector(),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           if (selectedServiceCategory == 'AIRTIME') ...[
-            _buildStepHeader(5, t('amount')),
+            _buildStepHeader(4, 'Amount (${selectedCountry.currency})'),
             buildCustomAmountField(),
           ] else ...[
-            _buildStepHeader(5, 'Data / Internet Bundles'),
+            _buildStepHeader(4, 'Data / Internet Bundles'),
             buildInternetProductSelector(),
           ],
           const SizedBox(height: 14),
           buildPriceCard(),
-          const SizedBox(height: 18),
-          _buildStepHeader(5, t('review')),
-          buildReviewSummary(),
           const SizedBox(height: 12),
           buildPaymentButton(),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           buildSecureNote(),
-          const SizedBox(height: 22),
+          const SizedBox(height: 8),
         ],
       ),
     );
   }
 
-  Widget buildWelcomeCard() {
+  Widget _buildScreenshotHeader() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 18),
+      decoration: const BoxDecoration(
+        color: darkRed,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: t('settings'),
+                onPressed: openSettings,
+                icon: const Icon(Icons.settings_outlined, color: brightGold, size: 28),
+              ),
+              const Spacer(),
+              DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: languages.any((item) => item.code == languageCode) ? languageCode : 'ps',
+                  dropdownColor: darkRed,
+                  iconEnabledColor: brightGold,
+                  style: const TextStyle(color: brightGold, fontWeight: FontWeight.w600),
+                  items: languages.map((item) => DropdownMenuItem(
+                    value: item.code,
+                    child: Text(item.nativeName, style: const TextStyle(color: brightGold)),
+                  )).toList(),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => languageCode = value);
+                    SharedPreferences.getInstance().then((prefs) => prefs.setString(_languagePreferenceKey, value));
+                    _loadRegistryOperators(selectedCountry.code);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const Icon(Icons.workspace_premium_rounded, color: brightGold, size: 38),
+          const Text('PGNT', style: TextStyle(color: brightGold, fontSize: 36, height: 1.0, fontWeight: FontWeight.w500, letterSpacing: 1.4)),
+          const Text('ASIAN TOPUP', style: TextStyle(color: brightGold, fontSize: 17, height: 1.2, letterSpacing: 1.0)),
+        ],
+      ),
+    );
+  }
+
+    Widget buildWelcomeCard() {
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
@@ -2220,156 +2265,121 @@ class _PgntHomePageState extends State<PgntHomePage> {
   }
 
   Widget buildCountrySelector() {
-    Widget countryCard(AppCountry country, double width) {
-      final selected = country.code == selectedCountry.code;
-      return InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          if (selected) {
-            setState(() => showCountryChoices = false);
-          } else {
-            selectCountry(country);
-            setState(() => showCountryChoices = false);
-          }
-        },
-        child: Container(
-          width: width,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          decoration: BoxDecoration(
-            color: selected ? const Color(0xFFFFF1F0) : cardWhite,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? primaryRed : const Color(0xFFE7DED2),
-              width: selected ? 1.7 : 1,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: gold, width: 1.2),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Row(
+        children: [
+          const Text('Country', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                isExpanded: true,
+                value: selectedCountry.code,
+                items: countries.map((country) => DropdownMenuItem(
+                  value: country.code,
+                  child: Row(children: [
+                    Text(country.flag, style: const TextStyle(fontSize: 25)),
+                    const SizedBox(width: 10),
+                    Flexible(child: Text(country.name, overflow: TextOverflow.ellipsis)),
+                  ]),
+                )).toList(),
+                onChanged: (code) {
+                  final country = countries.where((item) => item.code == code).firstOrNull;
+                  if (country != null) selectCountry(country);
+                },
+              ),
             ),
           ),
-          child: Row(
-            children: [
-              Text(country.flag, style: const TextStyle(fontSize: 27)),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      country.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? primaryRed : Colors.black87,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      country.currency,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.black54,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected)
-                const Icon(Icons.check_circle, color: primaryRed, size: 18),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (!showCountryChoices) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              countryCard(selectedCountry, constraints.maxWidth),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => setState(() => showCountryChoices = true),
-                  icon: const Icon(Icons.public, size: 18),
-                  label: Text(t('changeCountry')),
-                ),
-              ),
-            ],
-          );
-        }
-
-        final cardWidth = (constraints.maxWidth - 12) / 2;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: countries
-                  .map((country) => countryCard(country, cardWidth))
-                  .toList(),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => setState(() => showCountryChoices = false),
-                icon: const Icon(Icons.check, size: 18),
-                label: Text(t('changeCountry')),
-              ),
-            ),
-          ],
-        );
-      },
+        ],
+      ),
     );
   }
 
-  Widget buildReferralCodeField() {
+    Widget buildReferralCodeField() {
     // Referral invitations are link-only. There is intentionally no manual
     // code entry; the opaque token is captured from the invite link privately.
     return const SizedBox.shrink();
   }
 
+  String _dialCodeForCountry(String code) {
+    const dialCodes = {'AF': '+93', 'PK': '+92', 'IN': '+91', 'BD': '+880'};
+    return dialCodes[code] ?? '';
+  }
+
+  Future<void> pickContactNumber() async {
+    try {
+      final permission = await FlutterContacts.permissions.request(PermissionType.read);
+      if (permission != PermissionStatus.granted) {
+        showMessage('د اړیکو د انتخاب لپاره د Contacts اجازه ورکړئ.');
+        return;
+      }
+      final contact = await FlutterContacts.native.showPicker(
+        properties: {ContactProperty.phone},
+      );
+      if (contact == null || contact.phones.isEmpty) return;
+      final number = contact.phones.first.number.trim();
+      if (number.isEmpty) return;
+      setState(() {
+        phoneController.text = number;
+        priceQuote = null;
+        priceQuoteError = null;
+      });
+      handlePhoneChanged(number);
+    } catch (error) {
+      showMessage('د اړیکو انتخاب ونه شو: ${error.toString()}');
+    }
+  }
+
   Widget buildPhoneField() {
     final phoneHint = switch (selectedCountry.code) {
-      'AF' => '07X XXX XXXX',
-      'PK' => '03XX XXXXXXX',
+      'AF' => '70 123 4567',
+      'PK' => '300 1234567',
       'IN' => '10-digit mobile number',
-      'BD' => '01XXXXXXXXX',
+      'BD' => '1XXXXXXXXX',
       _ => 'Mobile number',
     };
     return TextField(
       controller: phoneController,
       keyboardType: TextInputType.phone,
-      maxLength: 16,
+      maxLength: 18,
       onChanged: handlePhoneChanged,
       decoration: InputDecoration(
         hintText: phoneHint,
-        helperText: 'Enter the recipient number for ${selectedCountry.name}',
         counterText: '',
-        prefixIcon: const Icon(
-          Icons.phone_android,
-          color: primaryRed,
+        prefixText: '${_dialCodeForCountry(selectedCountry.code)}  |  ',
+        prefixStyle: const TextStyle(color: darkRed, fontSize: 16, fontWeight: FontWeight.w600),
+        suffixIcon: Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: TextButton.icon(
+            onPressed: pickContactNumber,
+            icon: const Icon(Icons.contacts_rounded, size: 18),
+            label: const Text('Contact'),
+          ),
         ),
-        suffixIcon: const Icon(
-          Icons.shield_outlined,
-          color: successGreen,
-        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: Color(0xFFB7B0AE))),
       ),
     );
   }
 
-  Widget buildOperatorSelector() {
+    Widget buildOperatorSelector() {
     if (countryOperators.isEmpty) {
       return Text(t('selectOperator'));
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = 2;
+        final columns = 3;
         final spacing = 8.0;
         final cardWidth =
             (constraints.maxWidth - spacing * (columns - 1)) / columns;
         return Wrap(
+          alignment: WrapAlignment.center,
           spacing: spacing,
           runSpacing: spacing,
           children: countryOperators.map((item) {
@@ -2458,44 +2468,55 @@ class _PgntHomePageState extends State<PgntHomePage> {
   }
 
   Widget buildServiceSelector() {
-    return Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      children: [
-        ChoiceChip(
-          label: const Text('Airtime / عادي چارج'),
-          selected: selectedServiceCategory == 'AIRTIME',
-          selectedColor: const Color(0xFFFFF1F0),
-          onSelected: (_) {
+    Widget serviceButton(String label, IconData icon, String category) {
+      final selected = selectedServiceCategory == category;
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(13),
+          onTap: () {
             setState(() {
-              selectedServiceCategory = 'AIRTIME';
+              selectedServiceCategory = category;
               selectedInternetProduct = null;
               internetProducts = [];
               priceQuote = null;
               priceQuoteError = null;
             });
-            loadPriceQuote();
+            if (category == 'INTERNET') {
+              if (selectedOperator != null) loadInternetProducts();
+            } else {
+              loadPriceQuote();
+            }
           },
+          child: Container(
+            height: 68,
+            decoration: BoxDecoration(
+              gradient: selected ? const LinearGradient(colors: [Color(0xFFFFE6A0), Color(0xFFD4A94B)]) : null,
+              color: selected ? null : Colors.white,
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: gold, width: selected ? 2 : 1.3),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: darkRed, size: 25),
+                const SizedBox(width: 7),
+                Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: darkRed, fontSize: 17, fontWeight: FontWeight.w800))),
+              ],
+            ),
+          ),
         ),
-        ChoiceChip(
-          label: const Text('Data / Internet Bundles'),
-          selected: selectedServiceCategory == 'INTERNET',
-          selectedColor: const Color(0xFFFFF1F0),
-          onSelected: (_) {
-            setState(() {
-              selectedServiceCategory = 'INTERNET';
-              selectedInternetProduct = null;
-              priceQuote = null;
-              priceQuoteError = null;
-            });
-            if (selectedOperator != null) loadInternetProducts();
-          },
-        ),
+      );
+    }
+    return Row(
+      children: [
+        serviceButton('TOPUP', Icons.phone_android_rounded, 'AIRTIME'),
+        const SizedBox(width: 10),
+        serviceButton('INTERNET', Icons.wifi_rounded, 'INTERNET'),
       ],
     );
   }
 
-  Widget buildInternetProductSelector() {
+    Widget buildInternetProductSelector() {
     if (selectedOperator == null) return const Text('لومړی د موبایل شبکه انتخاب کړئ.');
     if (isLoadingInternetProducts) {
       return const Center(child: Padding(
@@ -2539,49 +2560,62 @@ class _PgntHomePageState extends State<PgntHomePage> {
   }
 
   Widget buildCustomAmountField() {
-    void applyAmount(String raw) {
-      final value = int.tryParse(raw.trim());
-      if (!isValidPositiveDestinationAmount(value)) {
-        showMessage('مبلغ باید مثبت او د سرور د تایید وړ وي.');
-        return;
-      }
-      setState(() {
-        selectedAmount = value!;
-        priceQuote = null;
-        priceQuoteError = null;
-      });
-      loadPriceQuote();
-    }
-
-    return TextField(
-      controller: customAmountController,
-      keyboardType: TextInputType.number,
-      maxLength: 16,
-      decoration: InputDecoration(
-        labelText: '${t('customAmount')} (${selectedCountry.currency})',
-        hintText: 'مثبت مقدار',
-        helperText: 'مثبت مقدار ولیکئ؛ د محصول اصلي حد او increment سرور تاییدوي.',
-        counterText: '',
-        prefixIcon: const Icon(Icons.edit_outlined, color: primaryRed),
-        suffixIcon: IconButton(
-          tooltip: 'Check amount and price',
-          icon: const Icon(Icons.check_circle_outline, color: primaryRed),
-          onPressed: () => applyAmount(customAmountController.text),
+    final suggested = rechargeAmounts[selectedCountry.currency] ?? const [50, 100, 200, 500, 1000];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: suggested.take(6).map((amount) {
+            final selected = selectedAmount == amount;
+            return ChoiceChip(
+              label: Text('$amount ${selectedCountry.currency}'),
+              selected: selected,
+              selectedColor: const Color(0xFFFFD978),
+              onSelected: (_) {
+                setState(() {
+                  selectedAmount = amount;
+                  customAmountController.text = '$amount';
+                  priceQuote = null;
+                  priceQuoteError = null;
+                });
+                loadPriceQuote();
+              },
+            );
+          }).toList(),
         ),
-      ),
-      onChanged: (_) {
-        if (priceQuote != null) {
-          setState(() {
-            priceQuote = null;
-            priceQuoteError = null;
-          });
-        }
-      },
-      onSubmitted: applyAmount,
+        const SizedBox(height: 8),
+        TextField(
+          controller: customAmountController,
+          keyboardType: TextInputType.number,
+          maxLength: 16,
+          decoration: InputDecoration(
+            labelText: 'Custom amount (${selectedCountry.currency})',
+            counterText: '',
+            suffixIcon: IconButton(
+              tooltip: 'Check amount and price',
+              icon: const Icon(Icons.check_circle_outline, color: primaryRed),
+              onPressed: () {
+                final value = int.tryParse(customAmountController.text.trim());
+                if (!isValidPositiveDestinationAmount(value)) {
+                  showMessage('مبلغ باید مثبت او د سرور د تایید وړ وي.');
+                  return;
+                }
+                setState(() { selectedAmount = value!; priceQuote = null; priceQuoteError = null; });
+                loadPriceQuote();
+              },
+            ),
+          ),
+          onChanged: (_) {
+            if (priceQuote != null) setState(() { priceQuote = null; priceQuoteError = null; });
+          },
+        ),
+      ],
     );
   }
 
-  Widget buildReviewSummary() {
+    Widget buildReviewSummary() {
     final quote = priceQuote;
     return Card(
       child: Padding(
@@ -2626,51 +2660,50 @@ class _PgntHomePageState extends State<PgntHomePage> {
 
   Widget buildPriceCard() {
     final quote = priceQuote;
-    final basePrice = quote == null ? null : quote['formattedBasePrice'];
-    final fee = quote == null ? null : quote['formattedFee'];
-    final total = quote == null ? null : quote['formattedFinalPrice'];
-    final bonusPercent = quote == null ? null : quote['bonusPercent'];
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          Row(children: [
-            const Text('€', style: TextStyle(color: primaryRed, fontSize: 24, fontWeight: FontWeight.bold)),
-            const SizedBox(width: 10), Expanded(child: Text(t('price'))),
-            Text(basePrice is String ? basePrice : '—', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(width: 8),
-            Text('$selectedAmount ${selectedCountry.currency}', style: const TextStyle(fontWeight: FontWeight.bold)),
-          ]),
-          if (quote != null && selectedCountry.code == 'AF') ...[
-            const SizedBox(height: 10),
-            Row(children: [
-              const Icon(Icons.currency_exchange, color: primaryRed),
-              const SizedBox(width: 10),
-              const Expanded(child: Text('د بازار اټکلي معادل')),
-              Text(quote['marketEquivalentEurFormatted'] is String ? quote['marketEquivalentEurFormatted'] as String : '—', style: const TextStyle(fontWeight: FontWeight.w600)),
-            ]),
-            Row(children: [
-              const SizedBox(width: 34),
-              const Expanded(child: Text('د تبادلې نرخ', style: TextStyle(fontSize: 12, color: Colors.black54))),
-              Text(quote['exchangeRateAfnPerEur'] is num ? '1 € = ${quote['exchangeRateAfnPerEur']} AFN' : '—', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-            ]),
-          ],
-          pgntGoldDivider(),
-          Row(children: [const Icon(Icons.receipt_outlined, color: primaryRed), const SizedBox(width: 10), Expanded(child: Text(t('fee'))), Text(fee is String ? fee : '—')]),
-          const SizedBox(height: 12),
-          Row(children: [const Icon(Icons.card_giftcard, color: primaryRed), const SizedBox(width: 10), Expanded(child: Text(t('bonus'))), Text(bonusPercent is num && bonusPercent > 0 ? '${bonusPercent.toString()}%' : '—')]),
+    final fee = quote?['formattedFee'];
+    final total = quote?['formattedFinalPrice'];
+    final destination = selectedServiceCategory == 'INTERNET'
+        ? selectedInternetProduct?['destinationAmount']
+        : selectedAmount;
+    final destinationCurrency = selectedServiceCategory == 'INTERNET'
+        ? (selectedInternetProduct?['destinationCurrency'] ?? selectedCountry.currency)
+        : selectedCountry.currency;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFFFFE7A0), Color(0xFFD6A846)]),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: gold, width: 1.2),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Expanded(child: Text('Total price', style: TextStyle(color: darkRed, fontSize: 17, fontWeight: FontWeight.w600))),
+              Text(
+                destination == null ? '—' : '$destination $destinationCurrency'.replaceAll('$', ''),
+                style: const TextStyle(color: darkRed, fontSize: 27, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            quote == null ? (isQuoteLoading ? 'Checking secure price…' : 'Select a network and product to see the total') : 'Fee: ${fee is String ? fee : '—'} • Instant service',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: darkRed, fontSize: 13, fontWeight: FontWeight.w600),
+          ),
           if (quote != null) ...[
-            pgntGoldDivider(),
-            Row(children: [Expanded(child: Text('ټول تادیه', style: const TextStyle(fontWeight: FontWeight.bold))), Text(total is String ? total : '—', style: const TextStyle(color: primaryRed, fontWeight: FontWeight.bold, fontSize: 18))]),
+            const SizedBox(height: 5),
+            Text('You pay ${total is String ? total : '—'}', style: const TextStyle(color: darkRed, fontSize: 19, fontWeight: FontWeight.w800)),
           ],
-          const SizedBox(height: 12),
-          Text(isQuoteLoading ? 'د سرور تایید شوی قیمت ترلاسه کېږي...' : (priceQuoteError ?? (quote == null ? 'د یورو قیمت، فیس او بونس لپاره هېواد، آپرېټر او اندازه وټاکئ.' : 'قیمت، فیس او بونس د سرور له تایید شوي نرخ څخه ښودل کېږي.')), style: TextStyle(color: priceQuoteError == null ? Colors.black54 : errorRed, fontSize: 12), textAlign: TextAlign.center),
-        ]),
+          if (priceQuoteError != null)
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text(priceQuoteError!, style: const TextStyle(color: errorRed), textAlign: TextAlign.center)),
+        ],
       ),
     );
   }
 
-  Widget buildPaymentButton() {
+    Widget buildPaymentButton() {
     return ElevatedButton.icon(
       onPressed: (isLoading || priceQuote == null || isQuoteLoading) ? null : startPayment,
       icon: isLoading
@@ -2837,6 +2870,43 @@ class _PgntHomePageState extends State<PgntHomePage> {
         setState(() => isLoading = false);
       }
     }
+  }
+
+  Widget buildCall() {
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          _buildScreenshotHeader(),
+          const SizedBox(height: 24),
+          const Icon(Icons.call_rounded, color: primaryRed, size: 56),
+          const SizedBox(height: 12),
+          const Text('Call', textAlign: TextAlign.center, style: TextStyle(color: darkRed, fontSize: 24, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          const Text('Enter a phone number and open your phone app to place the call.', textAlign: TextAlign.center),
+          const SizedBox(height: 20),
+          TextField(
+            controller: callNumberController,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Phone number', prefixIcon: Icon(Icons.phone)),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: () async {
+              final number = callNumberController.text.trim();
+              if (number.isEmpty) {
+                showMessage('لومړی د زنګ شمېره ولیکئ.');
+                return;
+              }
+              final uri = Uri(scheme: 'tel', path: number);
+              if (!await launchUrl(uri)) showMessage('د تلیفون اپلیکیشن پرانیستل نه شول.');
+            },
+            icon: const Icon(Icons.call),
+            label: const Text('Open phone app'),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget buildHistory() {
@@ -3854,7 +3924,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
                     subtitle: const Text('Add your details only if you want to.'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () {
-                      setState(() => selectedTab = 4);
+                      setState(() => selectedTab = 5);
                       Navigator.pop(sheetContext);
                     },
                   ),
