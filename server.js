@@ -684,6 +684,7 @@ async function getProduct(client, productId, requestedCountry = null, operator =
          p.price_eur_cents,
          p.wholesale_price_eur_cents,
          p.provider_benefits,
+         p.provider_validity,
          p.active AS enabled
        FROM country_registry c
        JOIN country_operators o
@@ -726,6 +727,7 @@ async function getProduct(client, productId, requestedCountry = null, operator =
        price_eur_cents,
        wholesale_price_eur_cents,
        provider_benefits,
+       provider_validity,
        active AS enabled
      FROM product_catalog
      WHERE (
@@ -803,6 +805,7 @@ async function getProduct(client, productId, requestedCountry = null, operator =
     localAmount,
     priceCents,
     providerBenefits: product.provider_benefits || [],
+    providerValidity: product.provider_validity || null,
     wholesalePriceCents: product.wholesale_price_eur_cents == null
       ? null
       : requirePositiveInteger(product.wholesale_price_eur_cents, 'DT One wholesale price in EUR cents'),
@@ -927,6 +930,7 @@ async function getProductQuote(productId, country) {
       recipientCurrency: product.currency,
       recipientAmount: product.localAmount,
       productBenefits: product.providerBenefits || [],
+      productValidity: product.providerValidity || null,
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
       retailPriceCents: price.retailPriceCents,
@@ -1048,7 +1052,7 @@ app.get('/api/countries/:countryCode/operators/:operatorKey/products', async (re
               p.wholesale_price_eur_cents, p.service_id, p.service_name,
               p.subservice_id, p.subservice_name, p.product_type,
               p.customer_category, p.product_tags, p.benefit_types,
-              p.provider_benefits
+              p.provider_benefits, p.provider_validity
        FROM country_registry c
        JOIN country_operators o ON o.country_code = c.country_code
        JOIN country_operator_products cop
@@ -1089,6 +1093,7 @@ app.get('/api/countries/:countryCode/operators/:operatorKey/products', async (re
         tags: row.product_tags || [],
         benefitTypes: row.benefit_types || [],
         benefits: row.provider_benefits || [],
+        validity: row.provider_validity || null,
       })),
       note: 'Only verified active products are returned. DT One Product IDs and provider benefits are server-sourced; this endpoint does not create payments or transactions.',
     });
@@ -5451,6 +5456,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         tags: classification.tags,
         benefitTypes: classification.benefitTypes,
         providerBenefits: classification.providerBenefits,
+        providerValidity: classification.providerValidity,
         retailPriceEur: retailEur, wholesalePriceEur: wholesaleEur,
         retailCents, wholesaleCents,
       });
@@ -5621,9 +5627,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
             (country, operator, amount, currency, product_id, price_eur_cents,
              wholesale_price_eur_cents, product_name, product_description,
              service_id, service_name, subservice_id, subservice_name,
-             product_type, customer_category, product_tags, benefit_types, provider_benefits,
+             product_type, customer_category, product_tags, benefit_types, provider_benefits, provider_validity,
              bonus_amount, active, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, 0, FALSE, NOW())
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb, 0, FALSE, NOW())
            ON CONFLICT DO NOTHING
            RETURNING id, country, operator, amount, currency, product_id,
                      product_name, product_type, customer_category,
@@ -5631,7 +5637,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           [country, product.operator, product.amount, product.currency, product.productId,
             product.retailCents, product.wholesaleCents, product.productName, product.productDescription,
             product.serviceId, product.serviceName, product.subserviceId, product.subserviceName,
-            product.productType, product.customerCategory, JSON.stringify(product.tags), JSON.stringify(product.benefitTypes), JSON.stringify(product.providerBenefits)]
+            product.productType, product.customerCategory, JSON.stringify(product.tags), JSON.stringify(product.benefitTypes), JSON.stringify(product.providerBenefits), product.providerValidity == null ? null : JSON.stringify(product.providerValidity)]
         );
         if (result.rowCount === 1) {
           const operatorMapping = await ensureCatalogOperatorMapping(
@@ -5646,10 +5652,11 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           `UPDATE product_catalog SET product_name=$1,product_description=$2,
              service_id=$3,service_name=$4,subservice_id=$5,subservice_name=$6,
              product_type=$7,customer_category=$8,product_tags=$9::jsonb,benefit_types=$10::jsonb,
-             provider_benefits=$11::jsonb,updated_at=NOW()
-           WHERE product_id=$12 AND country=$13 AND operator=$14 AND amount=$15
-             AND currency=$16 AND active=FALSE
+             provider_benefits=$11::jsonb,provider_validity=$12::jsonb,updated_at=NOW()
+           WHERE product_id=$13 AND country=$14 AND operator=$15 AND amount=$16
+             AND currency=$17 AND active=FALSE
              AND (provider_benefits IS NULL OR provider_benefits='[]'::jsonb OR provider_benefits=$11::jsonb)
+             AND (provider_validity IS NULL OR provider_validity=$12::jsonb)
              AND (product_name IS NULL OR product_name=$1)
              AND (service_id IS NULL OR service_id=$3)
              AND (service_name IS NULL OR service_name=$4)
@@ -5660,7 +5667,8 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
            RETURNING id,country,operator,amount,currency,product_id,product_name,product_type,customer_category,active`,
           [product.productName,product.productDescription,product.serviceId,product.serviceName,
            product.subserviceId,product.subserviceName,product.productType,product.customerCategory,
-           JSON.stringify(product.tags),JSON.stringify(product.benefitTypes),JSON.stringify(product.providerBenefits),product.productId,country,
+           JSON.stringify(product.tags),JSON.stringify(product.benefitTypes),JSON.stringify(product.providerBenefits),
+           product.providerValidity == null ? null : JSON.stringify(product.providerValidity),product.productId,country,
            product.operator,product.amount,product.currency]);
         if (updated.rowCount !== 1) {
           throw new Error('An existing inactive catalog row changed or conflicts with provider metadata; import was rolled back.');
