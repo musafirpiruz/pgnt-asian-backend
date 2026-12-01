@@ -41,14 +41,14 @@ const ACCEPTED_PRODUCT_TYPES = new Set([
 const WORKBOOK_PROFILES = Object.freeze([
   Object.freeze({
     name: 'official-master-1960',
-    filename: /^PGNT_ASIAN_TOPUP_MASTER_CATALOG_ALL_COUNTRIES-1(?:\\(\\d+\\))?\\.xlsx$/i,
+    filename: /^PGNT_ASIAN_TOPUP_MASTER_CATALOG_ALL_COUNTRIES-1(?:\(\d+\))?\.xlsx$/i,
     sha256: OFFICIAL_WORKBOOK_SHA256,
     rowCount: 1960,
     countryCounts: EXPECTED_COUNTRY_COUNTS,
   }),
   Object.freeze({
     name: 'latest-four-country-export-2080',
-    filename: /^PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT\\.xlsx$/i,
+    filename: /^PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT\.xlsx$/i,
     sha256: LATEST_EXPORT_SHA256,
     rowCount: 2080,
     countryCounts: LATEST_EXPORT_COUNTRY_COUNTS,
