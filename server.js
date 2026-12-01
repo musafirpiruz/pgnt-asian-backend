@@ -5370,7 +5370,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
     const client = await pool.connect();
     try {
       const existingProducts = await client.query(
-        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, service_name, subservice_id, subservice_name, product_type, customer_category FROM product_catalog'
+        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, service_name, subservice_id, subservice_name, product_type, customer_category, provider_benefits FROM product_catalog'
       );
       const existingById = new Map(existingProducts.rows.map(row => [String(row.product_id), row]));
       const existingDenominations = existingProducts.rows.filter(row => String(row.country).trim() === country);
@@ -5398,10 +5398,11 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
             [existing.subservice_name, product.subserviceName, value => String(value || '').trim().toUpperCase()],
             [existing.product_type, product.productType, value => String(value || '').toUpperCase()],
             [existing.customer_category, product.customerCategory, value => String(value || '').toUpperCase()],
+            [existing.provider_benefits, product.providerBenefits, value => JSON.stringify(value || [])],
           ];
           const metadataCompatible = metadataValues.every(([oldValue, newValue, normalize]) =>
             oldValue == null || normalize(oldValue) === normalize(newValue));
-          const metadataMissing = metadataValues.some(([oldValue]) => oldValue == null || String(oldValue).trim() === '');
+          const metadataMissing = metadataValues.some(([oldValue]) => oldValue == null || String(oldValue).trim() === '' || (Array.isArray(oldValue) && oldValue.length === 0));
           if (identityMatches && metadataCompatible && existing.active === false && metadataMissing) {
             metadataUpdates.push(product);
           } else if (identityMatches && metadataCompatible) {
@@ -5556,8 +5557,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
              service_id=$3,service_name=$4,subservice_id=$5,subservice_name=$6,
              product_type=$7,customer_category=$8,product_tags=$9::jsonb,benefit_types=$10::jsonb,
              provider_benefits=$11::jsonb,updated_at=NOW()
-           WHERE product_id=$11 AND country=$12 AND operator=$13 AND amount=$14
-             AND currency=$15 AND active=FALSE
+           WHERE product_id=$12 AND country=$13 AND operator=$14 AND amount=$15
+             AND currency=$16 AND active=FALSE
+             AND (provider_benefits IS NULL OR provider_benefits='[]'::jsonb OR provider_benefits=$11::jsonb)
              AND (product_name IS NULL OR product_name=$1)
              AND (service_id IS NULL OR service_id=$3)
              AND (service_name IS NULL OR service_name=$4)
