@@ -36,6 +36,14 @@ test('admin country pricing no longer rejects values other than 49 cents', () =>
   assert.match(route, /feeCents/);
 });
 
+
+test('quote and checkout return a conflict instead of charging above DT One retail', () => {
+  assert.match(server, /function isRetailPricingUnavailableError\(error\)/);
+  assert.match(server, /statusCode: 409/);
+  assert.match(server, /code: 'DTONE_RETAIL_MARGIN_INSUFFICIENT'/);
+  assert.match(server, /This product is not eligible for checkout at the current DT One Retail price/);
+});
+
 test('unapproved fixed-fee migration 038 is not registered or retained', () => {
   assert.doesNotMatch(migrate, /038_uniform_project_fee_049/);
   assert.equal(fs.existsSync(path.join(root, 'migrations', '038_uniform_project_fee_049.sql')), false);
