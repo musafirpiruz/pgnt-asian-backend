@@ -1020,6 +1020,83 @@ app.get('/api/countries/:countryCode/operators', async (req, res) => {
   }
 });
 
+// Public, read-only catalog for the two customer-facing mobile services.
+// Only explicitly verified, active country/operator/product mappings are exposed.
+app.get('/api/countries/:countryCode/operators/:operatorKey/products', async (req, res) => {
+  if (!pool) return res.status(503).json({ error: 'Product catalog is not configured.' });
+  const countryCode = normalizeCountry(req.params.countryCode);
+  const operatorKey = String(req.params.operatorKey || '').trim();
+  const requestedCategory = String(req.query.category || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(countryCode) || !operatorKey || operatorKey.length > 120) {
+    return res.status(400).json({ error: 'Invalid country or operator.' });
+  }
+  if (!['AIRTIME', 'INTERNET'].includes(requestedCategory)) {
+    return res.status(400).json({ error: 'Choose AIRTIME or INTERNET.' });
+  }
+  try {
+    const result = await pool.query(
+      `SELECT p.id AS catalog_product_id, p.product_id AS dtone_product_id,
+              p.product_name, p.product_description, p.country, p.operator,
+              p.amount AS destination_amount, p.currency AS destination_currency,
+              p.price_eur_cents AS retail_price_eur_cents,
+              p.wholesale_price_eur_cents, p.service_id, p.service_name,
+              p.subservice_id, p.subservice_name, p.product_type,
+              p.customer_category, p.product_tags, p.benefit_types,
+              p.provider_benefits
+       FROM country_registry c
+       JOIN country_operators o ON o.country_code = c.country_code
+       JOIN country_operator_products cop
+         ON cop.country_code = o.country_code AND cop.operator_key = o.operator_key
+       JOIN product_catalog p ON p.id = cop.product_catalog_id
+       WHERE c.country_code = $1 AND c.status = 'active'
+         AND o.operator_key = $2 AND o.active = TRUE
+         AND o.provider_operator_id IS NOT NULL AND BTRIM(o.provider_operator_id) <> ''
+         AND o.verified_at IS NOT NULL
+         AND cop.active = TRUE AND cop.verified_at IS NOT NULL
+         AND p.country = c.country_code AND p.customer_category = $3
+         AND p.active = TRUE
+       ORDER BY p.amount, p.product_name, p.product_id`,
+      [countryCode, operatorKey, requestedCategory]
+    );
+    return res.json({
+      countryCode,
+      operatorKey,
+      category: requestedCategory,
+      paymentCurrency: 'EUR',
+      products: result.rows.map(row => ({
+        catalogProductId: Number(row.catalog_product_id),
+        dtoneProductId: String(row.dtone_product_id),
+        name: String(row.product_name || ''),
+        description: String(row.product_description || ''),
+        country: String(row.country).trim(),
+        operator: row.operator,
+        destinationAmount: Number(row.destination_amount),
+        destinationCurrency: String(row.destination_currency).trim(),
+        retailPriceEurCents: Number(row.retail_price_eur_cents),
+        wholesalePriceEurCents: Number(row.wholesale_price_eur_cents),
+        serviceId: Number(row.service_id),
+        serviceName: row.service_name,
+        subserviceId: Number(row.subservice_id),
+        subserviceName: row.subservice_name,
+        productType: row.product_type,
+        customerCategory: row.customer_category,
+        tags: row.product_tags || [],
+        benefitTypes: row.benefit_types || [],
+        benefits: row.provider_benefits || [],
+      })),
+      note: 'Only verified active products are returned. DT One Product IDs and provider benefits are server-sourced; this endpoint does not create payments or transactions.',
+    });
+  } catch (error) {
+    console.error('Verified mobile product catalog lookup failed.', {
+      countryCode,
+      operatorKey,
+      category: requestedCategory,
+      errorCode: error?.code || null,
+    });
+    return res.status(503).json({ error: 'Verified mobile products are temporarily unavailable.' });
+  }
+});
+
 // Public, read-only list of configured payment currencies.
 // Only EUR is eligible for checkout until FX, fees, and checkout support are verified.
 app.get('/api/payment-currencies', async (req, res) => {
