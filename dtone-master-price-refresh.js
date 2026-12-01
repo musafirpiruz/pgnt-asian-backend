@@ -117,7 +117,7 @@ function registerDtOneMasterPriceRefreshRoutes({
               p.active AS catalog_active
          FROM dtone_master_reconciliation_items i
          LEFT JOIN product_catalog p
-           ON p.product_id = i.product_id AND p.country = i.country_code
+           ON p.product_id::text = i.product_id AND p.country = i.country_code
         WHERE i.run_id = $1 AND i.status = 'mismatch'
         ORDER BY i.product_id::bigint ASC`,
       [runId]
@@ -256,7 +256,7 @@ function registerDtOneMasterPriceRefreshRoutes({
         const updated = await client.query(
           `UPDATE product_catalog
               SET price_eur_cents = $1, wholesale_price_eur_cents = $2, updated_at = NOW()
-            WHERE id = $3 AND product_id = $4 AND country = $5
+            WHERE id = $3 AND product_id = $4::bigint AND country = $5
               AND active = FALSE
               AND price_eur_cents IS NOT DISTINCT FROM $6
               AND wholesale_price_eur_cents IS NOT DISTINCT FROM $7
