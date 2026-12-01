@@ -58,6 +58,7 @@ async function request(url,options={}){
 function show(data){
  const counts=data.counts||{};
  const checked=Number(data.checked_products||0);
+ progress.max=Number(data.total_products)||2080;
  progress.value=checked;
  statusBox.textContent=[
   'حالت: '+data.status,
