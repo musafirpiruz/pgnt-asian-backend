@@ -5361,6 +5361,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         customerCategory: classification.customerCategory,
         tags: classification.tags,
         benefitTypes: classification.benefitTypes,
+        providerBenefits: classification.providerBenefits,
         retailPriceEur: retailEur, wholesalePriceEur: wholesaleEur,
         retailCents, wholesaleCents,
       });
@@ -5529,9 +5530,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
             (country, operator, amount, currency, product_id, price_eur_cents,
              wholesale_price_eur_cents, product_name, product_description,
              service_id, service_name, subservice_id, subservice_name,
-             product_type, customer_category, product_tags, benefit_types,
+             product_type, customer_category, product_tags, benefit_types, provider_benefits,
              bonus_amount, active, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, 0, FALSE, NOW())
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, 0, FALSE, NOW())
            ON CONFLICT DO NOTHING
            RETURNING id, country, operator, amount, currency, product_id,
                      product_name, product_type, customer_category,
@@ -5539,7 +5540,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           [country, product.operator, product.amount, product.currency, product.productId,
             product.retailCents, product.wholesaleCents, product.productName, product.productDescription,
             product.serviceId, product.serviceName, product.subserviceId, product.subserviceName,
-            product.productType, product.customerCategory, JSON.stringify(product.tags), JSON.stringify(product.benefitTypes)]
+            product.productType, product.customerCategory, JSON.stringify(product.tags), JSON.stringify(product.benefitTypes), JSON.stringify(product.providerBenefits)]
         );
         if (result.rowCount === 1) {
           const operatorMapping = await ensureCatalogOperatorMapping(
@@ -5554,7 +5555,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           `UPDATE product_catalog SET product_name=$1,product_description=$2,
              service_id=$3,service_name=$4,subservice_id=$5,subservice_name=$6,
              product_type=$7,customer_category=$8,product_tags=$9::jsonb,benefit_types=$10::jsonb,
-             updated_at=NOW()
+             provider_benefits=$11::jsonb,updated_at=NOW()
            WHERE product_id=$11 AND country=$12 AND operator=$13 AND amount=$14
              AND currency=$15 AND active=FALSE
              AND (product_name IS NULL OR product_name=$1)
@@ -5567,7 +5568,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
            RETURNING id,country,operator,amount,currency,product_id,product_name,product_type,customer_category,active`,
           [product.productName,product.productDescription,product.serviceId,product.serviceName,
            product.subserviceId,product.subserviceName,product.productType,product.customerCategory,
-           JSON.stringify(product.tags),JSON.stringify(product.benefitTypes),product.productId,country,
+           JSON.stringify(product.tags),JSON.stringify(product.benefitTypes),JSON.stringify(product.providerBenefits),product.productId,country,
            product.operator,product.amount,product.currency]);
         if (updated.rowCount !== 1) {
           throw new Error('An existing inactive catalog row changed or conflicts with provider metadata; import was rolled back.');
