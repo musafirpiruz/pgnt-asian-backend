@@ -1202,7 +1202,7 @@ app.get('/api/pricing/quote', async (req, res) => {
       operator: product.name,
       recipientCurrency: product.currency,
       recipientAmount: product.localAmount,
-      productBenefits: product.provider_benefits || [],
+      productBenefits: product.providerBenefits || [],
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
       retailPriceCents: price.retailPriceCents,
