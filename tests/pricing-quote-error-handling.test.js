@@ -37,11 +37,11 @@ test('pricing quote reports unavailable or ambiguous catalog selections as confl
   );
 });
 
-test('unsafe cost-plus pricing is reported as a product conflict', () => {
+test('insufficient DT One retail margin is reported as a product conflict', () => {
   const classify = loadClassifier();
-  const result = classify(new Error('Could not calculate a safe EUR customer price covering Wholesale, Stripe fees, and the configured PGNT fee.'));
+  const result = classify(new Error('DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.'));
   assert.equal(result.statusCode, 409);
-  assert.equal(result.publicMessage, 'This product cannot be safely priced from the verified DT One Wholesale and configured fees.');
+  assert.equal(result.publicMessage, 'This product is not eligible for checkout at the current DT One Retail price.');
 });
 
 test('database, settings, mapping and calculation errors are not mislabeled as 404', () => {
