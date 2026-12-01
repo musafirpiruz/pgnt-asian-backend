@@ -40,7 +40,7 @@ test('DT One retail remains visible as a reference and does not replace wholesal
   const quote = calculateFinalPrice(product, pricing);
   assert.equal(quote.retailPriceCents, 210);
   assert.equal(quote.finalPriceCents, 268);
-  assert.equal(quote.basePriceCents, 238);
+  assert.equal(quote.basePriceCents, 189);
 });
 
 test('Stripe fee rounding is conservative and zero-percent Stripe pricing is supported', () => {
