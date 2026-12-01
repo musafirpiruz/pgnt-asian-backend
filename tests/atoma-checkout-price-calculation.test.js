@@ -33,27 +33,28 @@ const pricing = {
   stripeFixedFeeCents: 25,
 };
 
-test('ATOMA cost-plus quote covers wholesale, Stripe and the configured PGNT fee', () => {
+test('eligible ATOMA-style quote charges exactly DT One Retail when its margin covers all costs', () => {
   const quote = calculate({ priceCents: 268, wholesalePriceCents: 189 }, pricing);
-  assert.equal(quote.finalPriceCents, 268, 'minimum safe customer charge is €2.68 for these configured costs');
+  assert.equal(quote.finalPriceCents, 268, 'customer charge must equal DT One Retail €2.68');
   assert.equal(quote.estimatedStripeFeeCents, 30);
   assert.equal(quote.netAfterWholesaleAndStripeCents, 49);
   assert.equal(quote.remainingProjectMarginCents, 0);
 });
 
-test('ATOMA price is grossed up from Wholesale when DT One Retail is below the safe cost-plus price', () => {
-  const quote = calculate({ priceCents: 210, wholesalePriceCents: 189 }, pricing);
-  assert.equal(quote.finalPriceCents, 268);
-  assert.equal(quote.priceAboveRetailCents, 58);
-  assert.equal(quote.remainingProjectMarginCents, 0);
+test('ATOMA 115 AFN retail price is blocked when it cannot cover wholesale, Stripe and PGNT fees', () => {
+  assert.throws(
+    () => calculate({ priceCents: 210, wholesalePriceCents: 189 }, pricing),
+    /cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee/
+  );
 });
 
-test('production calculator uses Wholesale plus configured fees and keeps Retail as reference', () => {
+test('production calculator uses DT One retail as final price and never grosses it up', () => {
   const source = server.slice(start, end);
   assert.ok(source.includes('product.priceCents'));
-  assert.ok(source.includes('finalPriceCents,'));
-  assert.ok(source.includes('finalPriceCents - wholesaleCostCents - estimatedStripeFeeCents'));
-  assert.ok(source.includes('priceAboveRetailCents'));
+  assert.ok(source.includes('finalPriceCents: retailPriceCents'));
+  assert.ok(source.includes('retailPriceCents - wholesaleCostCents - estimatedStripeFeeCents'));
+  assert.ok(!source.includes('while ('));
+  assert.ok(!source.includes('targetNetCents'));
 });
 
 test('read-only diagnostic reports DT One retail equality and margin eligibility', () => {
