@@ -20,14 +20,14 @@ progress{width:100%;height:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 <body>
 <h1>PGNT ASIAN TOPUP</h1>
 <h2>د DT One د رسمي Master Excel تصدیق</h2>
-<p>دا پاڼه یوازې د Excel له ۱٬۹۶۰ Product ID ګانو څخه د DT One د محصولاتو تفصیلي معلومات په یو-یو ډول، د محدود سرعت سره لولي. هېڅ تادیه، فرمایش، Top-up یا د محصول فعالول نه ترسره کېږي.</p>
+<p>دا پاڼه یوازې د منظور شوو Excel فایلونو له ۱٬۹۶۰ یا ۲٬۰۸۰ Product ID ګانو څخه د DT One د محصولاتو تفصیلي معلومات په یو-یو ډول، د محدود سرعت سره لولي. هېڅ تادیه، فرمایش، Top-up یا د محصول فعالول نه ترسره کېږي.</p>
 <section class="card">
 <label for="adminKey">Admin API Key</label>
 <input id="adminKey" type="password" autocomplete="off" placeholder="Admin key">
 <small>کیلي یوازې د همدې غوښتنې لپاره لېږل کېږي؛ په پاڼه یا Browser Storage کې نه ساتل کېږي.</small>
-<label for="workbook">رسمي Excel فایل (.xlsx)</label>
+<label for="workbook">منظور شوی Excel فایل (.xlsx): پخوانی ۱٬۹۶۰ یا نوی ۲٬۰۸۰</label>
 <input id="workbook" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
-<label><input id="confirmReadOnly" type="checkbox"> تاییدوم چې دا یوازې Read-only DT One تصدیق دی او ۱٬۹۶۰ ریکارډونه به یوازې په جلا Staging Report کې ثبتېږي، نه په product_catalog کې.</label>
+<label><input id="confirmReadOnly" type="checkbox"> تاییدوم چې دا یوازې Read-only DT One تصدیق دی او د فایل ټول ریکارډونه به یوازې په جلا Staging Report کې ثبتېږي، نه په product_catalog کې.</label>
 <button id="startRun">تصدیق پیل کړئ</button>
 </section>
 <section class="card">
@@ -40,8 +40,14 @@ progress{width:100%;height:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 <button class="secondary" id="resume">له ځنډ وروسته دوام ورکړئ</button>
 <button class="secondary" id="download">د راپور فایل واخلئ</button>
 </div>
-<progress id="progress" max="1960" value="0"></progress>
+<progress id="progress" max="2080" value="0"></progress>
 <div id="status" class="notice" role="status">تر اوسه Run نه دی ټاکل شوی.</div>
+</section>
+<section class="card">
+<h2>د DT One قیمتونو اصلاح</h2>
+<p class="muted">لومړی Preview د ۲٬۰۸۰ محصولاتو د بشپړ شوي Run پر بنسټ وګورئ. Apply یوازې د دقیق هویت لرونکو، غیر فعالو، ثابت Mobile Recharge محصولاتو Retail او Wholesale قیمتونه بدلوي. هېڅ محصول نه فعالوي.</p>
+<div class="actions"><button class="secondary" id="pricePreview">د قیمتونو Preview</button><button id="priceApply" disabled>تایید او قیمتونه اصلاح کړئ</button></div>
+<div id="pricePreviewBox" class="notice" role="status">د قیمتونو Preview لا نه دی جوړ شوی.</div>
 </section>
 <script>
 const byId=(id)=>document.getElementById(id);
@@ -58,6 +64,7 @@ async function request(url,options={}){
 function show(data){
  const counts=data.counts||{};
  const checked=Number(data.checked_products||0);
+ progress.max=Number(data.total_products)||2080;
  progress.value=checked;
  statusBox.textContent=[
   'حالت: '+data.status,
@@ -89,7 +96,7 @@ byId('startRun').addEventListener('click',async()=>{
  if(!key.value){statusBox.textContent='لومړی Admin API Key ولیکئ.';return;}
  if(!file){statusBox.textContent='رسمي Excel فایل وټاکئ.';return;}
  if(!byId('confirmReadOnly').checked){statusBox.textContent='د Read-only تصدیق شرط تایید کړئ.';return;}
- if(!confirm('ایا د ۱٬۹۶۰ محصولاتو لپاره یوازې Read-only تصدیق پیل کړو؟ هېڅ محصول نه واردېږي او نه فعالېږي.'))return;
+ if(!confirm('ایا د ټاکل شوي منظور شوي Excel فایل لپاره یوازې Read-only تصدیق پیل کړو؟ هېڅ محصول نه واردېږي او نه فعالېږي.'))return;
  byId('startRun').disabled=true;statusBox.textContent='Excel تاییدېږي او جلا Staging Report جوړېږي…';
  try{
   const data=await request('/api/admin/dtone/master-reconciliation/runs',{
@@ -136,6 +143,39 @@ byId('download').addEventListener('click',async()=>{
   link.href=url;link.download='pgnt-dtone-master-reconciliation-'+runId.value.trim()+'.json';
   document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
  }catch(error){statusBox.textContent='راپور ښکته نه شو: '+error.message;}
+});
+
+byId('pricePreview').addEventListener('click',async()=>{
+ try{
+  if(!key.value||!runId.value.trim())throw new Error('Admin API Key او بشپړ شوی Run ID ولیکئ.');
+  byId('pricePreview').disabled=true;
+  const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/price-refresh-preview');
+  byId('pricePreviewBox').textContent=[
+   'Run ID: '+data.runId,
+   'د قیمت توپیر لرونکي توکي: '+data.totalMismatchItems,
+   'د اصلاح لپاره وړ محصولات: '+(data.counts?.eligible||0),
+   'مخکې اصلاح شوي: '+(data.counts?.already_current||0),
+   'فعال محصولات (نه بدلېږي): '+(data.counts?.active_product_requires_separate_review||0),
+   'د هویت/کټلاګ ستونزې: '+((data.counts?.catalog_identity_mismatch||0)+(data.counts?.provider_identity_mismatch||0)+(data.counts?.catalog_product_not_found||0)+(data.counts?.catalog_product_ambiguous||0)),
+   'نه ملاتړ کېدونکي ډولونه/خدمتونه: '+((data.counts?.unsupported_product_type||0)+(data.counts?.unsupported_service||0)),
+   'د ګټې شرط پوره کوي: '+data.candidates.filter(x=>x.marginStatus==='margin_ok').length,
+   'د ګټې شرط نه پوره کوي: '+data.candidates.filter(x=>x.marginStatus==='margin_blocked').length,
+   'د ګټې حالت نه شي تاییدېدای: '+data.candidates.filter(x=>x.marginStatus==='unverified').length,
+   '',data.note
+  ].join('\n');
+  byId('priceApply').disabled=!data.safeToApply;
+ }catch(error){byId('pricePreviewBox').textContent='Preview ناکام شو: '+error.message;byId('priceApply').disabled=true;}
+ finally{byId('pricePreview').disabled=false;}
+});
+byId('priceApply').addEventListener('click',async()=>{
+ try{
+  if(!key.value||!runId.value.trim())throw new Error('Admin API Key او Run ID ولیکئ.');
+  if(!confirm('یوازې غیر فعال، دقیق هویت لرونکي Mobile FIXED_VALUE_RECHARGE محصولات به د DT One Retail/Wholesale قیمتونو ته تازه شي. د ګټې نه لرونکي محصولات به هم غیر فعال پاتې شي. دوام ورکړو؟'))return;
+  byId('priceApply').disabled=true;
+  const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/price-refresh-apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmPriceRefresh:true})});
+  byId('pricePreviewBox').textContent=['قیمتونه اصلاح شول: '+data.updatedProducts,'Run ID: '+data.runId,'بدل شوي Product IDs: '+(data.updatedProductIds||[]).join(', '),'فعالول: نه دي شوي','Pricing settings: نه دي بدل شوي','Payments / Top-ups: نه دي جوړ شوي',data.note].join('\n');
+ }catch(error){byId('pricePreviewBox').textContent='د قیمتونو اصلاح ناکامه شوه: '+error.message;}
+ finally{byId('priceApply').disabled=false;}
 });
 </script>
 </body>
