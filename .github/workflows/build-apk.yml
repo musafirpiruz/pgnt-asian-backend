@@ -6,7 +6,6 @@ on:
     branches:
       - main
       - feature/referral-links-no-manual-codes
-      - feat/mobile-data-internet-bundles
     paths:
       - 'main.dart'
       - 'main_FIXED_FINAL.dart'
