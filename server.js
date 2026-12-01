@@ -703,8 +703,8 @@ async function getProduct(client, productId, requestedCountry = null, operator =
          AND cop.active = TRUE
          AND cop.verified_at IS NOT NULL
          AND p.country = c.country_code
-         AND (($3::bigint IS NOT NULL AND p.id = $3::bigint)
-           OR ($3::bigint IS NULL AND p.amount = $4))
+         AND ($3::bigint IS NULL OR p.id = $3::bigint)
+         AND p.amount = $4
          AND p.currency = c.destination_currency
        LIMIT 2`,
       [normalizeCountry(requestedCountry), String(options.operatorKey),
