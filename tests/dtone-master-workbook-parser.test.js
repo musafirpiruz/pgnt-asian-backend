@@ -130,6 +130,15 @@ test('does not allow a caller-supplied digest to bypass the pinned workbook hash
   );
 });
 
+test('accepts Android duplicate-download suffix while still enforcing the pinned SHA-256', async () => {
+  const workbook = await makeWorkbook();
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+  await assert.rejects(
+    () => parseOfficialMasterWorkbook(buffer, 'PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT-2.xlsx'),
+    /SHA-256 does not match the approved latest-four-country-export-2080 file/,
+  );
+});
+
 test('rejects an unrecognized workbook filename before parsing workbook content', async () => {
   const workbook = await makeWorkbook();
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
