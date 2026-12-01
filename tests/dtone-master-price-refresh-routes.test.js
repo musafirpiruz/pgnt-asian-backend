@@ -81,6 +81,6 @@ test('admin reconciliation page retains its working read-only controls and compl
   assert.match(adminPage, /byId\('resume'\)/);
   assert.match(adminPage, /byId\('download'\)/);
   assert.match(adminPage, /approvalGroups=\[\]/);
-  assert.match(adminPage, /<\\/script>/);
-  assert.match(adminPage, /<\\/html>/);
+  assert.ok(adminPage.includes('</script>'));
+  assert.ok(adminPage.includes('</html>'));
 });
