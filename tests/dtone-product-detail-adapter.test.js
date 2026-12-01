@@ -118,7 +118,7 @@ test('normalizes DT One ranged amount objects using their min and max values', (
 });
 
 
-test('rejects DT One EUR prices with fractional cents rather than silently rounding', () => {
+test('preserves raw DT One EUR price precision for the strict pricing evaluator', () => {
   const fractional = {
     ...detail,
     prices: {
