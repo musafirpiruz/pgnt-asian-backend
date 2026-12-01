@@ -74,6 +74,7 @@ function classifyDtOneMobileProduct(product) {
     tags,
     benefitTypes,
     providerBenefits: Array.isArray(product?.benefits) ? product.benefits : [],
+    providerValidity: product?.validity && typeof product.validity === 'object' ? product.validity : null,
     fixedCatalogEligible,
   };
 }
