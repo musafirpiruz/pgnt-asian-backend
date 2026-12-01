@@ -17,6 +17,7 @@ on:
   push:
     branches:
       - main
+      - feat/mobile-data-internet-bundles
       - fix/schema-server-compatibility
       - ui/homepage-redesign
       - feature/vip-support-screen
@@ -238,6 +239,7 @@ jobs:
           required = [
               "android.permission.INTERNET",
               "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.READ_CONTACTS",
           ]
           for permission in required:
               if permission not in text:

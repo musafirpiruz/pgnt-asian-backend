@@ -6,23 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-const start = server.indexOf('function calculateFinalPrice(product, pricing) {');
-const end = server.indexOf('\n\n// Get a quote using server-side product and pricing data.', start);
-assert.notEqual(start, -1);
-assert.ok(end > start);
-
-const calculateFinalPrice = vm.runInNewContext('(' + server.slice(start, end) + ')', {
-  requirePositiveInteger(value, label) {
-    if (!Number.isSafeInteger(value) || value <= 0) throw new Error(label);
-    return value;
-  },
-  requireNonNegativeInteger(value, label) {
-    if (!Number.isSafeInteger(value) || value < 0) throw new Error(label);
-    return value;
-  },
-  formatEuro(cents) { return '€' + (cents / 100).toFixed(2); },
-});
+const { calculateFinalPrice } = require('../pricing-calculator');
 
 const product = { priceCents: 268, wholesalePriceCents: 189 };
 const validPricing = {
@@ -48,7 +32,7 @@ test('rejects missing, negative, fractional, or non-finite Stripe fixed fees', (
   }
 });
 
-test('keeps the DT One retail charge unchanged for valid Stripe fee settings', () => {
+test('calculates the customer price from wholesale, PGNT fee, and valid Stripe fees', () => {
   const quote = calculateFinalPrice(product, validPricing);
   assert.equal(quote.finalPriceCents, 268);
   assert.equal(quote.estimatedStripeFeeCents, 30);

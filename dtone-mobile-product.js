@@ -4,7 +4,6 @@ const MOBILE_SERVICE_ID = 1;
 const MOBILE_SUBSERVICES = Object.freeze({
   11: Object.freeze({ name: 'Airtime', customerCategory: 'AIRTIME' }),
   12: Object.freeze({ name: 'Bundle', customerCategory: 'INTERNET' }),
-  13: Object.freeze({ name: 'Data', customerCategory: 'INTERNET' }),
 });
 const SUPPORTED_MOBILE_PRODUCT_TYPES = new Set([
   'FIXED_VALUE_RECHARGE',
@@ -46,11 +45,13 @@ function classifyDtOneMobileProduct(product) {
     reasons.push('invalid_provider_product_id');
   }
 
-  const isDataProduct = subserviceId === 13;
   const isDataBundle = subserviceId === 12;
-  const hasDataBenefit = benefitTypes.includes('DATA') || tags.includes('DATA');
-  if ((isDataProduct || isDataBundle) && !hasDataBenefit) {
-    reasons.push(isDataBundle ? 'bundle_does_not_confirm_data_benefit' : 'data_product_missing_data_benefit');
+  // DT One defines Mobile/Bundle (12) as mobile data bundles; Mobile/Data
+  // (13) is SMS, not an Internet bundle. A DATA tag or name is not enough:
+  // only an explicit DT One DATA benefit qualifies the bundle.
+  const hasDataBenefit = benefitTypes.includes('DATA');
+  if (isDataBundle && !hasDataBenefit) {
+    reasons.push('bundle_does_not_confirm_data_benefit');
   }
 
   const customerCategory = definition ? definition.customerCategory : null;
@@ -73,6 +74,8 @@ function classifyDtOneMobileProduct(product) {
     customerCategory,
     tags,
     benefitTypes,
+    providerBenefits: Array.isArray(product?.benefits) ? product.benefits : [],
+    providerValidity: product?.validity && typeof product.validity === 'object' ? product.validity : null,
     fixedCatalogEligible,
   };
 }

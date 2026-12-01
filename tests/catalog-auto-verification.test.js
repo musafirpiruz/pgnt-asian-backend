@@ -20,6 +20,7 @@ function provider(overrides = {}) {
     service: { id: 1, name: 'Mobile', subservice: { id: 11, name: 'Airtime' } },
     tags: ['AIRTIME'],
     benefits: [{ type: 'CREDITS', unit: 'AFN' }],
+    validity: { quantity: 30, unit: 'DAY' },
     operator: { id: 88, name: 'ATOMA Afghanistan', country: { iso_code: 'AFG' } },
     destination: { amount: 115, unit: 'AFN' },
     prices: { retail: { amount: 2.10, unit: 'EUR' }, wholesale: { amount: 1.89, unit: 'EUR' } },
@@ -33,6 +34,8 @@ test('accepts exact authoritative product match and returns EUR cents without ac
   assert.deepEqual(result.reasons, []);
   assert.equal(result.provider.wholesalePriceEurCents, 189);
   assert.equal(result.provider.retailPriceEurCents, 210);
+  assert.deepEqual(result.provider.providerBenefits, [{ type: 'CREDITS', unit: 'AFN' }]);
+  assert.deepEqual(result.provider.providerValidity, { quantity: 30, unit: 'DAY' });
   assert.equal(result.activationChanged, false);
   assert.equal(result.databaseModified, false);
   assert.equal(result.transactionCreated, false);

@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 
 const String appName = 'PGNT ASIAN TOPUP';
 const String _languagePreferenceKey = 'pgnt_selected_language_v1';
@@ -1401,6 +1402,12 @@ class _PgntHomePageState extends State<PgntHomePage> {
   List<MobileOperator> _registryOperators = const [];
   String? _registryOperatorsCountry;
   int _registryOperatorsRequestGeneration = 0;
+  String selectedServiceCategory = 'AIRTIME';
+  int _internetProductsRequestGeneration = 0;
+  List<Map<String, dynamic>> internetProducts = [];
+  Map<String, dynamic>? selectedInternetProduct;
+  bool isLoadingInternetProducts = false;
+  String? internetProductsError;
   int selectedAmount = 100;
   int selectedTab = 0;
   bool isLoading = false;
@@ -1410,6 +1417,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
 
   final TextEditingController phoneController =
       TextEditingController();
+  final TextEditingController callNumberController = TextEditingController();
   final TextEditingController customAmountController = TextEditingController();
   static const String _pendingReferralTokenKey = 'pgnt_pending_referral_token_v1';
   late final AppLinks _appLinks;
@@ -1755,6 +1763,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
   void dispose() {
     _referralLinkSubscription?.cancel();
     phoneController.dispose();
+    callNumberController.dispose();
     customAmountController.dispose();
     supportSubjectController.dispose();
     supportMessageController.dispose();
@@ -1775,6 +1784,13 @@ class _PgntHomePageState extends State<PgntHomePage> {
 
     final countryCode = selectedCountry.code;
     final amount = selectedAmount;
+    final catalogProductId = selectedServiceCategory == 'INTERNET'
+        ? (selectedInternetProduct == null ? null : selectedInternetProduct!['catalogProductId']?.toString())
+        : null;
+    if (selectedServiceCategory == 'INTERNET' && catalogProductId == null) {
+      if (mounted) setState(() { priceQuote = null; priceQuoteError = null; });
+      return;
+    }
     setState(() { isQuoteLoading = true; priceQuoteError = null; });
 
     try {
@@ -1785,6 +1801,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
           'amount': '$amount',
           if (operator.operatorKey != null && operator.operatorKey!.isNotEmpty)
             'operatorKey': operator.operatorKey!,
+          if (catalogProductId != null) 'catalogProductId': catalogProductId,
         },
       );
 
@@ -1817,6 +1834,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
       if (!mounted ||
           countryCode != selectedCountry.code ||
           amount != selectedAmount ||
+          catalogProductId != (selectedServiceCategory == 'INTERNET' ? selectedInternetProduct == null ? null : selectedInternetProduct!['catalogProductId']?.toString() : null) ||
           operator.operatorKey != selectedOperator?.operatorKey || operator.name != selectedOperator?.name) {
         return;
       }
@@ -1829,6 +1847,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
       if (!mounted ||
           countryCode != selectedCountry.code ||
           amount != selectedAmount ||
+          catalogProductId != (selectedServiceCategory == 'INTERNET' ? selectedInternetProduct == null ? null : selectedInternetProduct!['catalogProductId']?.toString() : null) ||
           operator.operatorKey != selectedOperator?.operatorKey || operator.name != selectedOperator?.name) {
         return;
       }
@@ -1862,6 +1881,125 @@ class _PgntHomePageState extends State<PgntHomePage> {
     }
   }
 
+  Future<void> loadInternetProducts() async {
+    final operator = selectedOperator;
+    final countryCode = selectedCountry.code;
+    final operatorKey = operator?.operatorKey;
+    final generation = ++_internetProductsRequestGeneration;
+    if (operator == null || operatorKey == null || operatorKey.isEmpty) {
+      if (mounted) {
+        setState(() {
+          internetProducts = [];
+          selectedInternetProduct = null;
+          internetProductsError = 'د دې شبکې لپاره تایید شوی انټرنېټي کتالوګ لا نه دی چمتو.';
+        });
+      }
+      return;
+    }
+    setState(() {
+      isLoadingInternetProducts = true;
+      internetProductsError = null;
+      internetProducts = [];
+      selectedInternetProduct = null;
+      priceQuote = null;
+      priceQuoteError = null;
+    });
+    try {
+      final uri = Uri.parse(
+        '$backendBaseUrl/api/countries/$countryCode/operators/$operatorKey/products',
+      ).replace(queryParameters: {'category': 'INTERNET'});
+      final response = await http.get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 30));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode != 200 || decoded is! Map || decoded['products'] is! List) {
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw Exception(message?.isNotEmpty == true ? message! : 'د انټرنېټ بستې ترلاسه نه شوې.');
+      }
+      final parsed = (decoded['products'] as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .where((item) => item['catalogProductId'] is num &&
+              item['dtoneProductId'] != null &&
+              item['destinationAmount'] is num)
+          .toList();
+      if (!mounted || generation != _internetProductsRequestGeneration ||
+          countryCode != selectedCountry.code || operatorKey != selectedOperator?.operatorKey ||
+          selectedServiceCategory != 'INTERNET') return;
+      setState(() {
+        internetProducts = parsed;
+        internetProductsError = parsed.isEmpty ? 'د دې شبکې لپاره اوس تایید شوې انټرنېټي بستې نشته.' : null;
+      });
+    } catch (error) {
+      if (!mounted || generation != _internetProductsRequestGeneration) return;
+      setState(() {
+        internetProducts = [];
+        internetProductsError = error.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      if (mounted && generation == _internetProductsRequestGeneration) {
+        setState(() => isLoadingInternetProducts = false);
+      }
+    }
+  }
+
+  void selectInternetProduct(Map<String, dynamic> product) {
+    final amount = (product['destinationAmount'] as num).toInt();
+    setState(() {
+      selectedInternetProduct = product;
+      selectedAmount = amount;
+      customAmountController.text = '$amount';
+      priceQuote = null;
+      priceQuoteError = null;
+    });
+    loadPriceQuote();
+  }
+
+  // Render the exact DT One DATA benefit and product-level validity; never infer either from the product name.
+  String _internetBenefitSummary(Map<String, dynamic> product) {
+    final parts = <String>[];
+    final benefits = product['benefits'];
+    if (benefits is List) {
+      for (final raw in benefits.whereType<Map>()) {
+        final benefit = Map<String, dynamic>.from(raw);
+        final type = (benefit['type'] ?? '').toString().toUpperCase();
+        final amount = benefit['amount'];
+        final unit = (benefit['unit'] ??
+                (amount is Map ? amount['unit'] : null) ??
+                '')
+            .toString();
+        final value = amount is Map
+            ? (amount['base'] ?? amount['total_excluding_tax'] ?? amount['value'] ?? amount['min'] ?? '').toString()
+            : (amount ?? '').toString();
+        if (type == 'DATA' && value.isNotEmpty) {
+          parts.add('$value $unit'.trim());
+        }
+        final information = (benefit['additional_information'] ?? '').toString().trim();
+        if (information.isNotEmpty && !parts.contains(information)) {
+          parts.add(information);
+        }
+      }
+    }
+    final validity = product['validity'];
+    if (validity is Map) {
+      final quantity = validity['quantity'];
+      final unit = (validity['unit'] ?? '').toString().trim().toUpperCase();
+      if (quantity != null && unit.isNotEmpty) {
+        final formattedUnit = {
+          'HOUR': 'hours',
+          'DAY': 'days',
+          'WEEK': 'weeks',
+          'MONTH': 'months',
+          'YEAR': 'years',
+        }[unit] ?? unit;
+        final formattedQuantity = quantity.toString() == '-1'
+            ? 'Unlimited'
+            : quantity.toString();
+        parts.add('Validity: $formattedQuantity $formattedUnit');
+      }
+    }
+    return parts.join(' • ');
+  }
+
   void selectCountry(AppCountry? country) {
     if (country == null) return;
     final defaultAmount = (rechargeAmounts[country.currency] ?? const [100, 250, 500]).first;
@@ -1869,6 +2007,10 @@ class _PgntHomePageState extends State<PgntHomePage> {
     setState(() {
       selectedCountry = country;
       selectedOperator = null;
+      selectedServiceCategory = 'AIRTIME';
+      internetProducts = [];
+      selectedInternetProduct = null;
+      internetProductsError = null;
       selectedAmount = defaultAmount;
       phoneController.clear();
       customAmountController.text = '$defaultAmount';
@@ -1901,8 +2043,13 @@ class _PgntHomePageState extends State<PgntHomePage> {
       selectedOperator = detected;
       priceQuote = null;
       priceQuoteError = null;
+      selectedInternetProduct = null;
     });
-    loadPriceQuote();
+    if (selectedServiceCategory == 'INTERNET') {
+      loadInternetProducts();
+    } else {
+      loadPriceQuote();
+    }
   }
 
   void showMessage(String message) {
@@ -1943,37 +2090,43 @@ class _PgntHomePageState extends State<PgntHomePage> {
           buildHome(),
           buildHistory(),
           buildWallet(),
+          buildCall(),
           buildSupport(),
           buildProfile(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        backgroundColor: cream,
-        indicatorColor: gold.withValues(alpha: 0.35),
-        selectedIndex: selectedTab >= 4 ? 0 : selectedTab,
+        backgroundColor: Colors.white,
+        indicatorColor: gold.withValues(alpha: 0.30),
+        selectedIndex: selectedTab >= 5 ? 0 : selectedTab,
         onDestinationSelected: (index) {
           setState(() => selectedTab = index);
         },
-        destinations: [
+        destinations: const [
           NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            selectedIcon: const Icon(Icons.home),
-            label: t('home'),
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.receipt_long_outlined),
-            selectedIcon: const Icon(Icons.receipt_long),
-            label: t('history'),
+            icon: Icon(Icons.confirmation_number_outlined),
+            selectedIcon: Icon(Icons.confirmation_number),
+            label: 'Ticket',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: const Icon(Icons.account_balance_wallet),
-            label: t('wallet'),
+            icon: Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: Icon(Icons.account_balance_wallet),
+            label: 'Wallet',
           ),
           NavigationDestination(
-            icon: const Icon(Icons.support_agent_outlined),
-            selectedIcon: const Icon(Icons.support_agent),
-            label: t('support'),
+            icon: Icon(Icons.call_outlined),
+            selectedIcon: Icon(Icons.call),
+            label: 'Call',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.support_agent_outlined),
+            selectedIcon: Icon(Icons.support_agent),
+            label: 'Help',
           ),
         ],
       ),
@@ -1983,41 +2136,84 @@ class _PgntHomePageState extends State<PgntHomePage> {
   Widget buildHome() {
     return SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
         children: [
-          const PgntBrandHeader(
-            subtitle: 'Mobile Recharge • Wallet • Support',
-          ),
-          const SizedBox(height: 18),
-          buildWelcomeCard(),
-          const SizedBox(height: 18),
-          _buildStepHeader(1, t('selectCountry')),
+          _buildScreenshotHeader(),
+          const SizedBox(height: 16),
+          _buildStepHeader(1, 'Country'),
           buildCountrySelector(),
+          const SizedBox(height: 14),
+          buildServiceSelector(),
           const SizedBox(height: 18),
           _buildStepHeader(2, t('phone')),
           buildPhoneField(),
-          const SizedBox(height: 18),
-          _buildStepHeader(3, t('selectOperator')),
+          const SizedBox(height: 16),
+          _buildStepHeader(3, 'Network'),
           buildOperatorSelector(),
-          const SizedBox(height: 18),
-          _buildStepHeader(4, t('amount')),
-          buildCustomAmountField(),
+          const SizedBox(height: 16),
+          if (selectedServiceCategory == 'AIRTIME') ...[
+            _buildStepHeader(4, 'Amount (${selectedCountry.currency})'),
+            buildCustomAmountField(),
+          ] else ...[
+            _buildStepHeader(4, 'Data / Internet Bundles'),
+            buildInternetProductSelector(),
+          ],
           const SizedBox(height: 14),
           buildPriceCard(),
-          const SizedBox(height: 18),
-          _buildStepHeader(5, t('review')),
-          buildReviewSummary(),
-          const SizedBox(height: 12),
-          buildPaymentButton(),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           buildSecureNote(),
-          const SizedBox(height: 22),
+          const SizedBox(height: 8),
         ],
       ),
     );
   }
 
-  Widget buildWelcomeCard() {
+  Widget _buildScreenshotHeader() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 18),
+      decoration: const BoxDecoration(
+        color: darkRed,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: t('settings'),
+                onPressed: openSettings,
+                icon: const Icon(Icons.settings_outlined, color: brightGold, size: 28),
+              ),
+              const Spacer(),
+              DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: languages.any((item) => item.code == languageCode) ? languageCode : 'ps',
+                  dropdownColor: darkRed,
+                  iconEnabledColor: brightGold,
+                  style: const TextStyle(color: brightGold, fontWeight: FontWeight.w600),
+                  items: languages.map((item) => DropdownMenuItem(
+                    value: item.code,
+                    child: Text(item.nativeName, style: const TextStyle(color: brightGold)),
+                  )).toList(),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => languageCode = value);
+                    SharedPreferences.getInstance().then((prefs) => prefs.setString(_languagePreferenceKey, value));
+                    _loadRegistryOperators(selectedCountry.code);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const Icon(Icons.workspace_premium_rounded, color: brightGold, size: 38),
+          const Text('PGNT', style: TextStyle(color: brightGold, fontSize: 36, height: 1.0, fontWeight: FontWeight.w500, letterSpacing: 1.4)),
+          const Text('ASIAN TOPUP', style: TextStyle(color: brightGold, fontSize: 17, height: 1.2, letterSpacing: 1.0)),
+        ],
+      ),
+    );
+  }
+
+    Widget buildWelcomeCard() {
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
@@ -2067,156 +2263,121 @@ class _PgntHomePageState extends State<PgntHomePage> {
   }
 
   Widget buildCountrySelector() {
-    Widget countryCard(AppCountry country, double width) {
-      final selected = country.code == selectedCountry.code;
-      return InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          if (selected) {
-            setState(() => showCountryChoices = false);
-          } else {
-            selectCountry(country);
-            setState(() => showCountryChoices = false);
-          }
-        },
-        child: Container(
-          width: width,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          decoration: BoxDecoration(
-            color: selected ? const Color(0xFFFFF1F0) : cardWhite,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? primaryRed : const Color(0xFFE7DED2),
-              width: selected ? 1.7 : 1,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: gold, width: 1.2),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Row(
+        children: [
+          const Text('Country', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                isExpanded: true,
+                value: selectedCountry.code,
+                items: countries.map((country) => DropdownMenuItem(
+                  value: country.code,
+                  child: Row(children: [
+                    Text(country.flag, style: const TextStyle(fontSize: 25)),
+                    const SizedBox(width: 10),
+                    Flexible(child: Text(country.name, overflow: TextOverflow.ellipsis)),
+                  ]),
+                )).toList(),
+                onChanged: (code) {
+                  final country = countries.firstWhere((item) => item.code == code, orElse: () => selectedCountry);
+                  selectCountry(country);
+                },
+              ),
             ),
           ),
-          child: Row(
-            children: [
-              Text(country.flag, style: const TextStyle(fontSize: 27)),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      country.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? primaryRed : Colors.black87,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      country.currency,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.black54,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected)
-                const Icon(Icons.check_circle, color: primaryRed, size: 18),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (!showCountryChoices) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              countryCard(selectedCountry, constraints.maxWidth),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => setState(() => showCountryChoices = true),
-                  icon: const Icon(Icons.public, size: 18),
-                  label: Text(t('changeCountry')),
-                ),
-              ),
-            ],
-          );
-        }
-
-        final cardWidth = (constraints.maxWidth - 12) / 2;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: countries
-                  .map((country) => countryCard(country, cardWidth))
-                  .toList(),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => setState(() => showCountryChoices = false),
-                icon: const Icon(Icons.check, size: 18),
-                label: Text(t('changeCountry')),
-              ),
-            ),
-          ],
-        );
-      },
+        ],
+      ),
     );
   }
 
-  Widget buildReferralCodeField() {
+    Widget buildReferralCodeField() {
     // Referral invitations are link-only. There is intentionally no manual
     // code entry; the opaque token is captured from the invite link privately.
     return const SizedBox.shrink();
   }
 
+  String _dialCodeForCountry(String code) {
+    const dialCodes = {'AF': '+93', 'PK': '+92', 'IN': '+91', 'BD': '+880'};
+    return dialCodes[code] ?? '';
+  }
+
+  Future<void> pickContactNumber() async {
+    try {
+      final permission = await FlutterContacts.permissions.request(PermissionType.read);
+      if (permission != PermissionStatus.granted) {
+        showMessage('د اړیکو د انتخاب لپاره د Contacts اجازه ورکړئ.');
+        return;
+      }
+      final contact = await FlutterContacts.native.showPicker(
+        properties: {ContactProperty.phone},
+      );
+      if (contact == null || contact.phones.isEmpty) return;
+      final number = contact.phones.first.number.trim();
+      if (number.isEmpty) return;
+      setState(() {
+        phoneController.text = number;
+        priceQuote = null;
+        priceQuoteError = null;
+      });
+      handlePhoneChanged(number);
+    } catch (error) {
+      showMessage('د اړیکو انتخاب ونه شو: ${error.toString()}');
+    }
+  }
+
   Widget buildPhoneField() {
     final phoneHint = switch (selectedCountry.code) {
-      'AF' => '07X XXX XXXX',
-      'PK' => '03XX XXXXXXX',
+      'AF' => '70 123 4567',
+      'PK' => '300 1234567',
       'IN' => '10-digit mobile number',
-      'BD' => '01XXXXXXXXX',
+      'BD' => '1XXXXXXXXX',
       _ => 'Mobile number',
     };
     return TextField(
       controller: phoneController,
       keyboardType: TextInputType.phone,
-      maxLength: 16,
+      maxLength: 18,
       onChanged: handlePhoneChanged,
       decoration: InputDecoration(
         hintText: phoneHint,
-        helperText: 'Enter the recipient number for ${selectedCountry.name}',
         counterText: '',
-        prefixIcon: const Icon(
-          Icons.phone_android,
-          color: primaryRed,
+        prefixText: '${_dialCodeForCountry(selectedCountry.code)}  |  ',
+        prefixStyle: const TextStyle(color: darkRed, fontSize: 16, fontWeight: FontWeight.w600),
+        suffixIcon: Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: TextButton.icon(
+            onPressed: pickContactNumber,
+            icon: const Icon(Icons.contacts_rounded, size: 18),
+            label: const Text('Contact'),
+          ),
         ),
-        suffixIcon: const Icon(
-          Icons.shield_outlined,
-          color: successGreen,
-        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: Color(0xFFB7B0AE))),
       ),
     );
   }
 
-  Widget buildOperatorSelector() {
+    Widget buildOperatorSelector() {
     if (countryOperators.isEmpty) {
       return Text(t('selectOperator'));
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = 2;
+        final columns = 3;
         final spacing = 8.0;
         final cardWidth =
             (constraints.maxWidth - spacing * (columns - 1)) / columns;
         return Wrap(
+          alignment: WrapAlignment.center,
           spacing: spacing,
           runSpacing: spacing,
           children: countryOperators.map((item) {
@@ -2229,8 +2390,13 @@ class _PgntHomePageState extends State<PgntHomePage> {
                   selectedOperator = item;
                   priceQuote = null;
                   priceQuoteError = null;
+                  selectedInternetProduct = null;
                 });
-                loadPriceQuote();
+                if (selectedServiceCategory == 'INTERNET') {
+                  loadInternetProducts();
+                } else {
+                  loadPriceQuote();
+                }
               },
               child: Container(
                 width: cardWidth,
@@ -2299,50 +2465,155 @@ class _PgntHomePageState extends State<PgntHomePage> {
     );
   }
 
-  Widget buildCustomAmountField() {
-    void applyAmount(String raw) {
-      final value = int.tryParse(raw.trim());
-      if (!isValidPositiveDestinationAmount(value)) {
-        showMessage('مبلغ باید مثبت او د سرور د تایید وړ وي.');
-        return;
-      }
-      setState(() {
-        selectedAmount = value!;
-        priceQuote = null;
-        priceQuoteError = null;
-      });
-      loadPriceQuote();
-    }
-
-    return TextField(
-      controller: customAmountController,
-      keyboardType: TextInputType.number,
-      maxLength: 16,
-      decoration: InputDecoration(
-        labelText: '${t('customAmount')} (${selectedCountry.currency})',
-        hintText: 'مثبت مقدار',
-        helperText: 'مثبت مقدار ولیکئ؛ د محصول اصلي حد او increment سرور تاییدوي.',
-        counterText: '',
-        prefixIcon: const Icon(Icons.edit_outlined, color: primaryRed),
-        suffixIcon: IconButton(
-          tooltip: 'Check amount and price',
-          icon: const Icon(Icons.check_circle_outline, color: primaryRed),
-          onPressed: () => applyAmount(customAmountController.text),
+  Widget buildServiceSelector() {
+    Widget serviceButton(String label, IconData icon, String category) {
+      final selected = selectedServiceCategory == category;
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(13),
+          onTap: () {
+            setState(() {
+              selectedServiceCategory = category;
+              selectedInternetProduct = null;
+              internetProducts = [];
+              priceQuote = null;
+              priceQuoteError = null;
+            });
+            if (category == 'INTERNET') {
+              if (selectedOperator != null) loadInternetProducts();
+            } else {
+              loadPriceQuote();
+            }
+          },
+          child: Container(
+            height: 68,
+            decoration: BoxDecoration(
+              gradient: selected ? const LinearGradient(colors: [Color(0xFFFFE6A0), Color(0xFFD4A94B)]) : null,
+              color: selected ? null : Colors.white,
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: gold, width: selected ? 2 : 1.3),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: darkRed, size: 25),
+                const SizedBox(width: 7),
+                Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: darkRed, fontSize: 17, fontWeight: FontWeight.w800))),
+              ],
+            ),
+          ),
         ),
-      ),
-      onChanged: (_) {
-        if (priceQuote != null) {
-          setState(() {
-            priceQuote = null;
-            priceQuoteError = null;
-          });
-        }
-      },
-      onSubmitted: applyAmount,
+      );
+    }
+    return Row(
+      children: [
+        serviceButton('TOPUP', Icons.phone_android_rounded, 'AIRTIME'),
+        const SizedBox(width: 10),
+        serviceButton('INTERNET', Icons.wifi_rounded, 'INTERNET'),
+      ],
     );
   }
 
-  Widget buildReviewSummary() {
+    Widget buildInternetProductSelector() {
+    if (selectedOperator == null) return const Text('لومړی د موبایل شبکه انتخاب کړئ.');
+    if (isLoadingInternetProducts) {
+      return const Center(child: Padding(
+        padding: EdgeInsets.all(18),
+        child: CircularProgressIndicator(),
+      ));
+    }
+    if (internetProducts.isEmpty) {
+      return Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Text(internetProductsError ?? 'د انټرنېټ بستې لا نه دي موجودې.'),
+      ));
+    }
+    return Column(
+      children: internetProducts.map((product) {
+        final selected = selectedInternetProduct?['catalogProductId'] == product['catalogProductId'];
+        final details = _internetBenefitSummary(product);
+        final price = product['retailPriceEurCents'];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            selected: selected,
+            selectedTileColor: const Color(0xFFFFF1F0),
+            leading: const Icon(Icons.wifi_rounded, color: primaryRed),
+            title: Text((product['name'] ?? 'Internet Bundle').toString()),
+            subtitle: Text([
+              if (product['description']?.toString().trim().isNotEmpty == true) product['description'].toString(),
+              if (details.isNotEmpty) details,
+              '${product['destinationAmount']} ${product['destinationCurrency']}',
+              if (price is num) 'DT One Retail €${(price / 100).toStringAsFixed(2)}',
+            ].join(' • ')),
+            trailing: Icon(
+              selected ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: selected ? primaryRed : Colors.grey,
+            ),
+            onTap: () => selectInternetProduct(product),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget buildCustomAmountField() {
+    final suggested = rechargeAmounts[selectedCountry.currency] ?? const [50, 100, 200, 500, 1000];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: suggested.take(6).map((amount) {
+            final selected = selectedAmount == amount;
+            return ChoiceChip(
+              label: Text('$amount ${selectedCountry.currency}'),
+              selected: selected,
+              selectedColor: const Color(0xFFFFD978),
+              onSelected: (_) {
+                setState(() {
+                  selectedAmount = amount;
+                  customAmountController.text = '$amount';
+                  priceQuote = null;
+                  priceQuoteError = null;
+                });
+                loadPriceQuote();
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: customAmountController,
+          keyboardType: TextInputType.number,
+          maxLength: 16,
+          decoration: InputDecoration(
+            labelText: 'Custom amount (${selectedCountry.currency})',
+            counterText: '',
+            suffixIcon: IconButton(
+              tooltip: 'Check amount and price',
+              icon: const Icon(Icons.check_circle_outline, color: primaryRed),
+              onPressed: () {
+                final value = int.tryParse(customAmountController.text.trim());
+                if (!isValidPositiveDestinationAmount(value)) {
+                  showMessage('مبلغ باید مثبت او د سرور د تایید وړ وي.');
+                  return;
+                }
+                setState(() { selectedAmount = value!; priceQuote = null; priceQuoteError = null; });
+                loadPriceQuote();
+              },
+            ),
+          ),
+          onChanged: (_) {
+            if (priceQuote != null) setState(() { priceQuote = null; priceQuoteError = null; });
+          },
+        ),
+      ],
+    );
+  }
+
+    Widget buildReviewSummary() {
     final quote = priceQuote;
     return Card(
       child: Padding(
@@ -2354,7 +2625,14 @@ class _PgntHomePageState extends State<PgntHomePage> {
           const Divider(height: 18),
           _reviewRow(t('selectOperator'), selectedOperator?.name ?? '—'),
           const Divider(height: 18),
-          _reviewRow(t('amount'), '$selectedAmount ${selectedCountry.currency}'),
+          _reviewRow(
+            selectedServiceCategory == 'INTERNET' ? 'Internet Bundle' : t('amount'),
+            selectedServiceCategory == 'INTERNET'
+                ? (selectedInternetProduct?['name']?.toString() ?? '—')
+                : '$selectedAmount ${selectedCountry.currency}',
+          ),
+          if (selectedServiceCategory == 'INTERNET' && selectedInternetProduct != null)
+            _reviewRow('Data / Validity', _internetBenefitSummary(selectedInternetProduct!)),
           const Divider(height: 18),
           _reviewRow(t('total'), quote?['formattedFinalPrice']?.toString() ?? t('priceNote')),
           if (quote == null)
@@ -2380,51 +2658,55 @@ class _PgntHomePageState extends State<PgntHomePage> {
 
   Widget buildPriceCard() {
     final quote = priceQuote;
-    final basePrice = quote == null ? null : quote['formattedBasePrice'];
-    final fee = quote == null ? null : quote['formattedFee'];
-    final total = quote == null ? null : quote['formattedFinalPrice'];
-    final bonusPercent = quote == null ? null : quote['bonusPercent'];
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          Row(children: [
-            const Text('€', style: TextStyle(color: primaryRed, fontSize: 24, fontWeight: FontWeight.bold)),
-            const SizedBox(width: 10), Expanded(child: Text(t('price'))),
-            Text(basePrice is String ? basePrice : '—', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(width: 8),
-            Text('$selectedAmount ${selectedCountry.currency}', style: const TextStyle(fontWeight: FontWeight.bold)),
-          ]),
-          if (quote != null && selectedCountry.code == 'AF') ...[
-            const SizedBox(height: 10),
-            Row(children: [
-              const Icon(Icons.currency_exchange, color: primaryRed),
-              const SizedBox(width: 10),
-              const Expanded(child: Text('د بازار اټکلي معادل')),
-              Text(quote['marketEquivalentEurFormatted'] is String ? quote['marketEquivalentEurFormatted'] as String : '—', style: const TextStyle(fontWeight: FontWeight.w600)),
-            ]),
-            Row(children: [
-              const SizedBox(width: 34),
-              const Expanded(child: Text('د تبادلې نرخ', style: TextStyle(fontSize: 12, color: Colors.black54))),
-              Text(quote['exchangeRateAfnPerEur'] is num ? '1 € = ${quote['exchangeRateAfnPerEur']} AFN' : '—', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-            ]),
-          ],
-          pgntGoldDivider(),
-          Row(children: [const Icon(Icons.receipt_outlined, color: primaryRed), const SizedBox(width: 10), Expanded(child: Text(t('fee'))), Text(fee is String ? fee : '—')]),
-          const SizedBox(height: 12),
-          Row(children: [const Icon(Icons.card_giftcard, color: primaryRed), const SizedBox(width: 10), Expanded(child: Text(t('bonus'))), Text(bonusPercent is num && bonusPercent > 0 ? '${bonusPercent.toString()}%' : '—')]),
+    final fee = quote?['formattedFee'];
+    final total = quote?['formattedFinalPrice'];
+    final destination = selectedServiceCategory == 'INTERNET'
+        ? (selectedInternetProduct == null ? null : selectedInternetProduct!['destinationAmount'])
+        : selectedAmount;
+    final destinationCurrency = selectedServiceCategory == 'INTERNET'
+        ? (selectedInternetProduct?['destinationCurrency'] ?? selectedCountry.currency)
+        : selectedCountry.currency;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFFFFE7A0), Color(0xFFD6A846)]),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: gold, width: 1.2),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Expanded(child: Text('Total price', style: TextStyle(color: darkRed, fontSize: 17, fontWeight: FontWeight.w600))),
+              Text(
+                destination == null ? '—' : '$destination $destinationCurrency',
+                style: const TextStyle(color: darkRed, fontSize: 27, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            quote == null ? (isQuoteLoading ? 'Checking secure price…' : 'Select a network and product to see the total') : 'Fee: ${fee is String ? fee : '—'} • Instant service',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: darkRed, fontSize: 13, fontWeight: FontWeight.w600),
+          ),
           if (quote != null) ...[
-            pgntGoldDivider(),
-            Row(children: [Expanded(child: Text('ټول تادیه', style: const TextStyle(fontWeight: FontWeight.bold))), Text(total is String ? total : '—', style: const TextStyle(color: primaryRed, fontWeight: FontWeight.bold, fontSize: 18))]),
+            const SizedBox(height: 5),
+            Text('You pay ${total is String ? total : '—'}', style: const TextStyle(color: darkRed, fontSize: 19, fontWeight: FontWeight.w800)),
           ],
-          const SizedBox(height: 12),
-          Text(isQuoteLoading ? 'د سرور تایید شوی قیمت ترلاسه کېږي...' : (priceQuoteError ?? (quote == null ? 'د یورو قیمت، فیس او بونس لپاره هېواد، آپرېټر او اندازه وټاکئ.' : 'قیمت، فیس او بونس د سرور له تایید شوي نرخ څخه ښودل کېږي.')), style: TextStyle(color: priceQuoteError == null ? Colors.black54 : errorRed, fontSize: 12), textAlign: TextAlign.center),
-        ]),
+          if (priceQuoteError != null)
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text(priceQuoteError!, style: const TextStyle(color: errorRed), textAlign: TextAlign.center)),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: buildPaymentButton(),
+          ),
+        ],
       ),
     );
   }
 
-  Widget buildPaymentButton() {
+    Widget buildPaymentButton() {
     return ElevatedButton.icon(
       onPressed: (isLoading || priceQuote == null || isQuoteLoading) ? null : startPayment,
       icon: isLoading
@@ -2591,6 +2873,43 @@ class _PgntHomePageState extends State<PgntHomePage> {
         setState(() => isLoading = false);
       }
     }
+  }
+
+  Widget buildCall() {
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          _buildScreenshotHeader(),
+          const SizedBox(height: 24),
+          const Icon(Icons.call_rounded, color: primaryRed, size: 56),
+          const SizedBox(height: 12),
+          const Text('Call', textAlign: TextAlign.center, style: TextStyle(color: darkRed, fontSize: 24, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          const Text('Enter a phone number and open your phone app to place the call.', textAlign: TextAlign.center),
+          const SizedBox(height: 20),
+          TextField(
+            controller: callNumberController,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Phone number', prefixIcon: Icon(Icons.phone)),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: () async {
+              final number = callNumberController.text.trim();
+              if (number.isEmpty) {
+                showMessage('لومړی د زنګ شمېره ولیکئ.');
+                return;
+              }
+              final uri = Uri(scheme: 'tel', path: number);
+              if (!await launchUrl(uri)) showMessage('د تلیفون اپلیکیشن پرانیستل نه شول.');
+            },
+            icon: const Icon(Icons.call),
+            label: const Text('Open phone app'),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget buildHistory() {
@@ -3543,7 +3862,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
             title: Text(t('support')),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
-              setState(() => selectedTab = 3);
+              setState(() => selectedTab = 4);
             },
           ),
         ),
@@ -3608,7 +3927,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
                     subtitle: const Text('Add your details only if you want to.'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () {
-                      setState(() => selectedTab = 4);
+                      setState(() => selectedTab = 5);
                       Navigator.pop(sheetContext);
                     },
                   ),

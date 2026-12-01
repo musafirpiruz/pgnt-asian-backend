@@ -19,11 +19,12 @@ test('country pricing uses the saved country-specific PGNT fee without forcing �
   assert.doesNotMatch(reader, /PROJECT_APP_FEE_EUR_CENTS|fixed PGNT project fee/);
 });
 
-test('operator fee settings remain configurable and are applied inside DT One retail margin', () => {
+test('operator fee settings remain configurable and are added separately to the country PGNT app fee', () => {
   assert.match(server, /async function resolveProductPricing\(client, country, operator, product, pricing\)/);
   assert.match(server, /operator_pricing_settings/);
-  assert.match(server, /feeCents: fixed \+ Math\.ceil\(wholesale \* percent \/ 100\)/);
-  assert.match(server, /remainingProjectMarginCents/);
+  assert.match(server, /const appFeeCents = requireNonNegativeInteger\(pricing\.feeCents, 'country PGNT app fee'\)/);
+  assert.match(server, /const operatorSurchargeCents = fixed \+ Math\.ceil\(wholesale \* percent \/ 100\)/);
+  assert.match(server, /const totalFeeCents = appFeeCents \+ operatorSurchargeCents/);
   assert.match(server, /app.put\('\/api\/admin\/operator-pricing\/:country\/:operator'/);
 });
 
@@ -37,11 +38,11 @@ test('admin country pricing no longer rejects values other than 49 cents', () =>
 });
 
 
-test('quote and checkout return a conflict instead of charging above DT One retail', () => {
-  assert.match(server, /function isRetailPricingUnavailableError\(error\)/);
-  assert.match(server, /statusCode: 409/);
-  assert.match(server, /code: 'DTONE_RETAIL_MARGIN_INSUFFICIENT'/);
-  assert.match(server, /This product is not eligible for checkout at the current DT One Retail price/);
+test('quote and checkout use the shared wholesale-based calculator and retain provider retail as a reference', () => {
+  assert.match(server, /require\('\.\/pricing-calculator'\)/);
+  assert.match(server, /calculateFinalPrice\(product, pricing\)/);
+  assert.match(server, /DT One Retail remains a reference\/validation value, not the customer charge/);
+  assert.match(server, /pricingBasis: 'DT_ONE_WHOLESALE_PLUS_PGNT_FEE_PLUS_STRIPE'/);
 });
 
 test('unapproved fixed-fee migration 038 is not registered or retained', () => {
@@ -57,8 +58,9 @@ test('provider import and refresh routes require exact EUR cent amounts and EUR 
   assert.ok((server.match(/wholesalePriceCurrency !== 'EUR'/g) || []).length >= 3);
 });
 
-test('admin explains exact DT One retail pricing and fail-closed margin policy', () => {
-  assert.match(admin, /DT One له Retail نرخ سره برابر/);
-  assert.match(admin, /Checkout لپاره نه منل کېږي/);
-  assert.doesNotMatch(admin, /ثابت €0\.49 دی/);
+test('admin explains wholesale-based customer pricing and separates DT One retail reference', () => {
+  assert.match(admin, /Wholesale عمده قیمت/);
+  assert.match(admin, /PGNT فیس/);
+  assert.match(admin, /Operator اضافي فیس/);
+  assert.match(admin, /DT One Retail نرخ یوازې د پرتله کولو مرجع ده/);
 });

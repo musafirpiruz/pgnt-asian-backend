@@ -17,6 +17,7 @@ function product(overrides = {}) {
     },
     tags: ['AIRTIME'],
     benefits: [{ type: 'CREDITS', unit: 'AFN' }],
+    validity: { quantity: 30, unit: 'DAY' },
     ...overrides,
   };
 }
@@ -29,17 +30,32 @@ test('classifies Mobile/Airtime fixed recharge as customer-facing airtime', () =
   assert.equal(result.subserviceId, 11);
   assert.equal(result.productType, 'FIXED_VALUE_RECHARGE');
   assert.deepEqual(result.reasons, []);
+  assert.deepEqual(result.providerBenefits, [{ type: 'CREDITS', unit: 'AFN' }]);
+  assert.deepEqual(result.providerValidity, { quantity: 30, unit: 'DAY' });
 });
 
-test('classifies Mobile/Data products only when DATA benefit is present', () => {
+test('classifies Mobile/Bundle products only when DATA benefit is present', () => {
   const result = classifyDtOneMobileProduct(product({
     name: '5 GB 30 Days',
-    service: { id: 1, name: 'Mobile', subservice: { id: 13, name: 'Data' } },
+    service: { id: 1, name: 'Mobile', subservice: { id: 12, name: 'Bundle' } },
     tags: ['DATA'],
     benefits: [{ type: 'DATA', unit: 'GB' }],
+    validity: { quantity: 7, unit: 'DAY' },
   }));
   assert.equal(result.eligible, true);
   assert.equal(result.customerCategory, 'INTERNET');
+  assert.deepEqual(result.providerBenefits, [{ type: 'DATA', unit: 'GB' }]);
+  assert.deepEqual(result.providerValidity, { quantity: 7, unit: 'DAY' });
+
+  // Product tags alone must never establish a data entitlement.
+  const tagOnly = classifyDtOneMobileProduct(product({
+    name: '5 GB 30 Days',
+    service: { id: 1, name: 'Mobile', subservice: { id: 12, name: 'Bundle' } },
+    tags: ['DATA'],
+    benefits: [{ type: 'CREDITS', unit: 'AFN' }],
+  }));
+  assert.equal(tagOnly.eligible, false);
+  assert.ok(tagOnly.reasons.includes('bundle_does_not_confirm_data_benefit'));
 });
 
 test('includes a Mobile/Bundle only when the provider confirms a DATA benefit', () => {
@@ -59,6 +75,17 @@ test('includes a Mobile/Bundle only when the provider confirms a DATA benefit', 
   }));
   assert.equal(voiceOnly.eligible, false);
   assert.ok(voiceOnly.reasons.includes('bundle_does_not_confirm_data_benefit'));
+});
+
+test('does not mistake DT One Mobile/Data SMS subservice for Internet bundles', () => {
+  const result = classifyDtOneMobileProduct(product({
+    name: 'SMS Pack',
+    service: { id: 1, name: 'Mobile', subservice: { id: 13, name: 'Data' } },
+    tags: ['DATA'],
+    benefits: [{ type: 'DATA', unit: 'MB' }],
+  }));
+  assert.equal(result.eligible, false);
+  assert.ok(result.reasons.includes('unsupported_mobile_subservice'));
 });
 
 test('excludes Utilities internet, television, eSIM, PIN and payment products', () => {

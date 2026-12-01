@@ -19,6 +19,7 @@ const { parseRangedProductCapability, isValidRangedDestinationAmount } = require
 const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('./catalog-auto-verification');
 const { isValidDestinationAmount } = require('./destination-amount-policy');
 const { classifyDtOneMobileProduct } = require('./dtone-mobile-product');
+const { calculateFinalPrice } = require('./pricing-calculator');
 
 const app = express();
 
@@ -683,6 +684,8 @@ async function getProduct(client, productId, requestedCountry = null, operator =
          p.amount AS local_amount,
          p.price_eur_cents,
          p.wholesale_price_eur_cents,
+         p.provider_benefits,
+         p.provider_validity,
          p.active AS enabled
        FROM country_registry c
        JOIN country_operators o
@@ -702,10 +705,12 @@ async function getProduct(client, productId, requestedCountry = null, operator =
          AND cop.active = TRUE
          AND cop.verified_at IS NOT NULL
          AND p.country = c.country_code
-         AND p.amount = $3
+         AND ($3::bigint IS NULL OR p.id = $3::bigint)
+         AND p.amount = $4
          AND p.currency = c.destination_currency
        LIMIT 2`,
-      [normalizeCountry(requestedCountry), String(options.operatorKey), amount]
+      [normalizeCountry(requestedCountry), String(options.operatorKey),
+       options.catalogProductId == null ? null : Number(options.catalogProductId), amount]
     );
     if (result.rowCount > 1) {
       throw new Error('Product selection is ambiguous; select a verified operator product.');
@@ -722,6 +727,8 @@ async function getProduct(client, productId, requestedCountry = null, operator =
        amount AS local_amount,
        price_eur_cents,
        wholesale_price_eur_cents,
+       provider_benefits,
+       provider_validity,
        active AS enabled
      FROM product_catalog
      WHERE (
@@ -798,15 +805,16 @@ async function getProduct(client, productId, requestedCountry = null, operator =
     ),
     localAmount,
     priceCents,
+    providerBenefits: product.provider_benefits || [],
+    providerValidity: product.provider_validity || null,
     wholesalePriceCents: product.wholesale_price_eur_cents == null
       ? null
       : requirePositiveInteger(product.wholesale_price_eur_cents, 'DT One wholesale price in EUR cents'),
   };
 }
 
-// Apply an explicitly configured operator fee on top of the country fee.
-// The resulting fee must fit inside the DT One retail-to-wholesale margin;
-// calculateFinalPrice fails closed when it does not.
+// Optional operator-specific surcharge is kept separate from the country fee.
+// The shared pricing calculator grosses up the total fee with Stripe costs.
 async function resolveProductPricing(client, country, operator, product, pricing) {
   const name = String(operator || product?.name || '').trim();
   if (!name) return pricing;
@@ -820,71 +828,15 @@ async function resolveProductPricing(client, country, operator, product, pricing
   const percent = Number(result.rows[0].fee_percent);
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('Invalid operator fee percentage.');
   const wholesale = requirePositiveInteger(product.wholesalePriceCents, 'DT One wholesale price in EUR cents');
-  return { ...pricing, feeCents: fixed + Math.ceil(wholesale * percent / 100),
-    operatorFeeCents: fixed, operatorFeePercent: percent, operatorPricingApplied: true };
+  const appFeeCents = requireNonNegativeInteger(pricing.feeCents, 'country PGNT app fee');
+  const operatorSurchargeCents = fixed + Math.ceil(wholesale * percent / 100);
+  const totalFeeCents = appFeeCents + operatorSurchargeCents;
+  return { ...pricing, feeCents: totalFeeCents, appFeeCents,
+    operatorFeeCents: operatorSurchargeCents, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
-// Calculate the final customer price from the verified DT One Retail value.
-function calculateFinalPrice(product, pricing) {
-  // DT One Retail is the customer-facing price. Never gross it up or substitute
-  // Wholesale: Stripe and PGNT costs must fit inside the Retail-Wholesale margin.
-  const retailPriceCents = requirePositiveInteger(
-    product.priceCents,
-    'verified DT One retail price in EUR cents'
-  );
-  const wholesaleCostCents = requirePositiveInteger(
-    product.wholesalePriceCents,
-    'verified DT One wholesale price in EUR cents'
-  );
-  if (retailPriceCents < wholesaleCostCents) {
-    throw new Error('DT One Retail price is below the verified Wholesale cost.');
-  }
-
-  const feeCents = requireNonNegativeInteger(pricing.feeCents, 'fee');
-  const bonusPercent = Number(pricing.bonusPercent);
-  if (!Number.isFinite(bonusPercent) || bonusPercent < 0 || bonusPercent > 100) {
-    throw new Error('Invalid bonus percentage.');
-  }
-
-  const stripeFeePercent = Number(pricing.stripeFeePercent);
-  if (!Number.isFinite(stripeFeePercent) || stripeFeePercent < 0 || stripeFeePercent >= 100) {
-    throw new Error('Invalid Stripe fee percentage.');
-  }
-  const stripeFixedFeeCents = requireNonNegativeInteger(
-    pricing.stripeFixedFeeCents,
-    'Stripe fixed fee'
-  );
-
-  const estimatedStripeFeeCents =
-    Math.ceil(retailPriceCents * stripeFeePercent / 100) + stripeFixedFeeCents;
-  const netAfterWholesaleAndStripeCents =
-    retailPriceCents - wholesaleCostCents - estimatedStripeFeeCents;
-  if (retailPriceCents < 50) {
-    throw new Error('DT One Retail price is below Stripe’s €0.50 minimum EUR charge.');
-  }
-  if (netAfterWholesaleAndStripeCents < feeCents) {
-    throw new Error('DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.');
-  }
-
-  return {
-    currency: 'EUR',
-    basePriceCents: retailPriceCents,
-    retailPriceCents,
-    wholesaleCostCents,
-    feeCents,
-    estimatedStripeFeeCents,
-    netAfterWholesaleAndStripeCents,
-    remainingProjectMarginCents: netAfterWholesaleAndStripeCents - feeCents,
-    stripeFeePercent,
-    stripeFixedFeeCents,
-    finalPriceCents: retailPriceCents,
-    bonusPercent,
-    formattedBasePrice: formatEuro(retailPriceCents),
-    formattedFee: formatEuro(feeCents),
-    formattedFinalPrice: formatEuro(retailPriceCents),
-  };
-}
-
+// Customer charge is calculated from DT One Wholesale + PGNT fee + Stripe fee.
+// DT One Retail remains a reference/validation value, not the customer charge.
 // Get a quote using server-side product and pricing data.
 // Never accept the final price from the mobile app.
 async function getProductQuote(productId, country) {
@@ -921,12 +873,16 @@ async function getProductQuote(productId, country) {
       country: product.country,
       recipientCurrency: product.currency,
       recipientAmount: product.localAmount,
+      productBenefits: product.providerBenefits || [],
+      productValidity: product.providerValidity || null,
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
       retailPriceCents: price.retailPriceCents,
       wholesaleCostCents: price.wholesaleCostCents,
       wholesaleCostConfigured: product.wholesalePriceCents !== null,
       feeCents: price.feeCents,
+      appFeeCents: price.appFeeCents,
+      operatorFeeCents: price.operatorFeeCents,
       estimatedStripeFeeCents: price.estimatedStripeFeeCents,
       remainingProjectMarginCents: price.remainingProjectMarginCents,
       stripeFeePercent: price.stripeFeePercent,
@@ -934,6 +890,7 @@ async function getProductQuote(productId, country) {
       finalPriceCents: price.finalPriceCents,
       formattedBasePrice: price.formattedBasePrice,
       formattedFee: price.formattedFee,
+      formattedAppFee: price.formattedAppFee,
       formattedFinalPrice: price.formattedFinalPrice,
       bonusPercent: price.bonusPercent,
       exchangeRateAfnPerEur: pricing.afnPerEur,
@@ -1020,6 +977,84 @@ app.get('/api/countries/:countryCode/operators', async (req, res) => {
   }
 });
 
+// Public, read-only catalog for the two customer-facing mobile services.
+// Only explicitly verified, active country/operator/product mappings are exposed.
+app.get('/api/countries/:countryCode/operators/:operatorKey/products', async (req, res) => {
+  if (!pool) return res.status(503).json({ error: 'Product catalog is not configured.' });
+  const countryCode = normalizeCountry(req.params.countryCode);
+  const operatorKey = String(req.params.operatorKey || '').trim();
+  const requestedCategory = String(req.query.category || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(countryCode) || !operatorKey || operatorKey.length > 120) {
+    return res.status(400).json({ error: 'Invalid country or operator.' });
+  }
+  if (!['AIRTIME', 'INTERNET'].includes(requestedCategory)) {
+    return res.status(400).json({ error: 'Choose AIRTIME or INTERNET.' });
+  }
+  try {
+    const result = await pool.query(
+      `SELECT p.id AS catalog_product_id, p.product_id AS dtone_product_id,
+              p.product_name, p.product_description, p.country, p.operator,
+              p.amount AS destination_amount, p.currency AS destination_currency,
+              p.price_eur_cents AS retail_price_eur_cents,
+              p.wholesale_price_eur_cents, p.service_id, p.service_name,
+              p.subservice_id, p.subservice_name, p.product_type,
+              p.customer_category, p.product_tags, p.benefit_types,
+              p.provider_benefits, p.provider_validity
+       FROM country_registry c
+       JOIN country_operators o ON o.country_code = c.country_code
+       JOIN country_operator_products cop
+         ON cop.country_code = o.country_code AND cop.operator_key = o.operator_key
+       JOIN product_catalog p ON p.id = cop.product_catalog_id
+       WHERE c.country_code = $1 AND c.status = 'active'
+         AND o.operator_key = $2 AND o.active = TRUE
+         AND o.provider_operator_id IS NOT NULL AND BTRIM(o.provider_operator_id) <> ''
+         AND o.verified_at IS NOT NULL
+         AND cop.active = TRUE AND cop.verified_at IS NOT NULL
+         AND p.country = c.country_code AND p.customer_category = $3
+         AND p.active = TRUE
+       ORDER BY p.amount, p.product_name, p.product_id`,
+      [countryCode, operatorKey, requestedCategory]
+    );
+    return res.json({
+      countryCode,
+      operatorKey,
+      category: requestedCategory,
+      paymentCurrency: 'EUR',
+      products: result.rows.map(row => ({
+        catalogProductId: Number(row.catalog_product_id),
+        dtoneProductId: String(row.dtone_product_id),
+        name: String(row.product_name || ''),
+        description: String(row.product_description || ''),
+        country: String(row.country).trim(),
+        operator: row.operator,
+        destinationAmount: Number(row.destination_amount),
+        destinationCurrency: String(row.destination_currency).trim(),
+        retailPriceEurCents: Number(row.retail_price_eur_cents),
+        wholesalePriceEurCents: Number(row.wholesale_price_eur_cents),
+        serviceId: Number(row.service_id),
+        serviceName: row.service_name,
+        subserviceId: Number(row.subservice_id),
+        subserviceName: row.subservice_name,
+        productType: row.product_type,
+        customerCategory: row.customer_category,
+        tags: row.product_tags || [],
+        benefitTypes: row.benefit_types || [],
+        benefits: row.provider_benefits || [],
+        validity: row.provider_validity || null,
+      })),
+      note: 'Only verified active products are returned. DT One Product IDs and provider benefits are server-sourced; this endpoint does not create payments or transactions.',
+    });
+  } catch (error) {
+    console.error('Verified mobile product catalog lookup failed.', {
+      countryCode,
+      operatorKey,
+      category: requestedCategory,
+      errorCode: error?.code || null,
+    });
+    return res.status(503).json({ error: 'Verified mobile products are temporarily unavailable.' });
+  }
+});
+
 // Public, read-only list of configured payment currencies.
 // Only EUR is eligible for checkout until FX, fees, and checkout support are verified.
 app.get('/api/payment-currencies', async (req, res) => {
@@ -1070,7 +1105,7 @@ function classifyPricingQuoteError(error) {
   if (isRetailPricingUnavailableError(error)) {
     return {
       statusCode: 409,
-      publicMessage: 'This product is not eligible for checkout at the current DT One Retail price.',
+      publicMessage: 'This DT One product has inconsistent provider pricing and cannot be quoted.',
     };
   }
   if (message === 'Product not found.') {
@@ -1095,13 +1130,18 @@ app.get('/api/pricing/quote', async (req, res) => {
   const country = normalizeCountry(req.query.country);
   const operator = String(req.query.operator || '').trim();
   const operatorKey = String(req.query.operatorKey || '').trim();
+  const catalogProductId = req.query.catalogProductId == null ? null : Number(req.query.catalogProductId);
   const amount = Number(req.query.amount);
-  if (!isValidCountry(country) || ((!operatorKey && (!operator || operator.length > 120)) || (operatorKey && !/^[a-zA-Z0-9._:-]{2,100}$/.test(operatorKey))) || !isValidDestinationAmount(country, countryCurrency(country), amount)) {
+  if (!isValidCountry(country) || ((!operatorKey && (!operator || operator.length > 120)) || (operatorKey && !/^[a-zA-Z0-9._:-]{2,100}$/.test(operatorKey))) ||
+      (catalogProductId !== null && (!Number.isSafeInteger(catalogProductId) || catalogProductId < 1)) ||
+      !isValidDestinationAmount(country, countryCurrency(country), amount)) {
     return res.status(400).json({ error: 'Select a valid country, operator, and amount.' });
   }
   const client = await pool.connect();
   try {
-    const product = await getProduct(client, null, country, operator, amount, { allowInactive: true, operatorKey: operatorKey || null });
+    const product = await getProduct(client, null, country, operator, amount, {
+      allowInactive: true, operatorKey: operatorKey || null, catalogProductId,
+    });
     if (!isValidDestinationAmount(country, product.currency, Number(product.localAmount))) {
       return res.status(409).json({ error: 'The selected product has an invalid destination currency or denomination.' });
     }
@@ -1114,6 +1154,7 @@ app.get('/api/pricing/quote', async (req, res) => {
       operator: product.name,
       recipientCurrency: product.currency,
       recipientAmount: product.localAmount,
+      productBenefits: product.providerBenefits || [],
       paymentCurrency: 'EUR',
       basePriceCents: price.basePriceCents,
       retailPriceCents: price.retailPriceCents,
@@ -1245,7 +1286,7 @@ app.post('/api/payments/checkout', optionalCheckoutFirebaseAuth, async (req, res
       input.productId,      input.country,
       input.operator,
       input.amount,
-      { operatorKey: input.operatorKey || null }
+      { operatorKey: input.operatorKey || null, catalogProductId: input.productId }
     );
 
     if (product.country !== input.country) {
@@ -5361,6 +5402,8 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         customerCategory: classification.customerCategory,
         tags: classification.tags,
         benefitTypes: classification.benefitTypes,
+        providerBenefits: classification.providerBenefits,
+        providerValidity: classification.providerValidity,
         retailPriceEur: retailEur, wholesalePriceEur: wholesaleEur,
         retailCents, wholesaleCents,
       });
@@ -5369,7 +5412,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
     const client = await pool.connect();
     try {
       const existingProducts = await client.query(
-        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, service_name, subservice_id, subservice_name, product_type, customer_category FROM product_catalog'
+        'SELECT product_id, country, operator, amount, currency, active, product_name, service_id, service_name, subservice_id, subservice_name, product_type, customer_category, provider_benefits, provider_validity FROM product_catalog'
       );
       const existingById = new Map(existingProducts.rows.map(row => [String(row.product_id), row]));
       const existingDenominations = existingProducts.rows.filter(row => String(row.country).trim() === country);
@@ -5397,10 +5440,13 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
             [existing.subservice_name, product.subserviceName, value => String(value || '').trim().toUpperCase()],
             [existing.product_type, product.productType, value => String(value || '').toUpperCase()],
             [existing.customer_category, product.customerCategory, value => String(value || '').toUpperCase()],
+            [existing.provider_benefits, product.providerBenefits, value => JSON.stringify(value || [])],
+            [existing.provider_validity, product.providerValidity, value => JSON.stringify(value || null)],
           ];
           const metadataCompatible = metadataValues.every(([oldValue, newValue, normalize]) =>
-            oldValue == null || normalize(oldValue) === normalize(newValue));
-          const metadataMissing = metadataValues.some(([oldValue]) => oldValue == null || String(oldValue).trim() === '');
+            oldValue == null || (Array.isArray(oldValue) && oldValue.length === 0) ||
+            normalize(oldValue) === normalize(newValue));
+          const metadataMissing = metadataValues.some(([oldValue]) => oldValue == null || String(oldValue).trim() === '' || (Array.isArray(oldValue) && oldValue.length === 0));
           if (identityMatches && metadataCompatible && existing.active === false && metadataMissing) {
             metadataUpdates.push(product);
           } else if (identityMatches && metadataCompatible) {
@@ -5447,7 +5493,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
               recipientCurrency: product.currency,
               wholesaleCostEur: Number((product.wholesaleCents / 100).toFixed(2)),
               providerRetailPriceEur: Number((product.retailCents / 100).toFixed(2)),
-              appFeeEur: Number((quote.feeCents / 100).toFixed(2)),
+              appFeeEur: Number((quote.appFeeCents / 100).toFixed(2)),
+              operatorFeeEur: Number((quote.operatorFeeCents / 100).toFixed(2)),
+              totalConfiguredFeesEur: Number((quote.feeCents / 100).toFixed(2)),
               estimatedStripeFeeEur: Number((quote.estimatedStripeFeeCents / 100).toFixed(2)),
               estimatedCustomerPriceEur: Number((quote.finalPriceCents / 100).toFixed(2)),
               estimatedCustomerPriceCents: quote.finalPriceCents,
@@ -5480,7 +5528,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           productPricePreviews,
           eligibleCount: productPricePreviews.filter(product => product.eligibleForCheckout).length,
           blockedCount: productPricePreviews.filter(product => product.eligibleForCheckout === false).length,
-          note: 'Eligible customer prices equal DT One Retail exactly. Stripe and configured PGNT/operator fees must fit inside the retail-to-wholesale margin. Preview only; blocked products cannot be checked out.',
+          note: 'Customer price covers DT One Wholesale, the fixed PGNT app fee, any configured operator surcharge, and estimated Stripe fees. DT One Retail is a reference value. Preview only; blocked products cannot be checked out.',
         };
       } catch (_) {
         pricingPreview = {
@@ -5529,9 +5577,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
             (country, operator, amount, currency, product_id, price_eur_cents,
              wholesale_price_eur_cents, product_name, product_description,
              service_id, service_name, subservice_id, subservice_name,
-             product_type, customer_category, product_tags, benefit_types,
+             product_type, customer_category, product_tags, benefit_types, provider_benefits, provider_validity,
              bonus_amount, active, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, 0, FALSE, NOW())
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb, 0, FALSE, NOW())
            ON CONFLICT DO NOTHING
            RETURNING id, country, operator, amount, currency, product_id,
                      product_name, product_type, customer_category,
@@ -5539,7 +5587,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           [country, product.operator, product.amount, product.currency, product.productId,
             product.retailCents, product.wholesaleCents, product.productName, product.productDescription,
             product.serviceId, product.serviceName, product.subserviceId, product.subserviceName,
-            product.productType, product.customerCategory, JSON.stringify(product.tags), JSON.stringify(product.benefitTypes)]
+            product.productType, product.customerCategory, JSON.stringify(product.tags), JSON.stringify(product.benefitTypes), JSON.stringify(product.providerBenefits), product.providerValidity == null ? null : JSON.stringify(product.providerValidity)]
         );
         if (result.rowCount === 1) {
           const operatorMapping = await ensureCatalogOperatorMapping(
@@ -5554,9 +5602,11 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           `UPDATE product_catalog SET product_name=$1,product_description=$2,
              service_id=$3,service_name=$4,subservice_id=$5,subservice_name=$6,
              product_type=$7,customer_category=$8,product_tags=$9::jsonb,benefit_types=$10::jsonb,
-             updated_at=NOW()
-           WHERE product_id=$11 AND country=$12 AND operator=$13 AND amount=$14
-             AND currency=$15 AND active=FALSE
+             provider_benefits=$11::jsonb,provider_validity=$12::jsonb,updated_at=NOW()
+           WHERE product_id=$13 AND country=$14 AND operator=$15 AND amount=$16
+             AND currency=$17 AND active=FALSE
+             AND (provider_benefits IS NULL OR provider_benefits='[]'::jsonb OR provider_benefits=$11::jsonb)
+             AND (provider_validity IS NULL OR provider_validity=$12::jsonb)
              AND (product_name IS NULL OR product_name=$1)
              AND (service_id IS NULL OR service_id=$3)
              AND (service_name IS NULL OR service_name=$4)
@@ -5567,7 +5617,8 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
            RETURNING id,country,operator,amount,currency,product_id,product_name,product_type,customer_category,active`,
           [product.productName,product.productDescription,product.serviceId,product.serviceName,
            product.subserviceId,product.subserviceName,product.productType,product.customerCategory,
-           JSON.stringify(product.tags),JSON.stringify(product.benefitTypes),product.productId,country,
+           JSON.stringify(product.tags),JSON.stringify(product.benefitTypes),JSON.stringify(product.providerBenefits),
+           product.providerValidity == null ? null : JSON.stringify(product.providerValidity),product.productId,country,
            product.operator,product.amount,product.currency]);
         if (updated.rowCount !== 1) {
           throw new Error('An existing inactive catalog row changed or conflicts with provider metadata; import was rolled back.');
@@ -6325,11 +6376,14 @@ app.get('/api/admin/catalog/:productId/pricing', requireAdmin, async (req, res) 
           calculatedPriceMinusCatalogRetailEur: Number(((preview.finalPriceCents - preview.retailPriceCents) / 100).toFixed(2)),
           catalogRetailPriceMatchesCalculatedPrice: preview.retailPriceCents === preview.finalPriceCents,
           wholesaleCostEur: Number((preview.wholesaleCostCents / 100).toFixed(2)),
-          appFeeEur: Number((preview.feeCents / 100).toFixed(2)),
+          appFeeEur: Number((preview.appFeeCents / 100).toFixed(2)),
+          operatorFeeEur: Number((preview.operatorFeeCents / 100).toFixed(2)),
+          totalConfiguredFeesEur: Number((preview.feeCents / 100).toFixed(2)),
           estimatedStripeFeeEur: Number((preview.estimatedStripeFeeCents / 100).toFixed(2)),
           remainingProjectMarginEur: Number((preview.remainingProjectMarginCents / 100).toFixed(2)),
           eligibleForCheckout: true,
-          note: 'Customer charge equals DT One Retail exactly. Stripe and configured PGNT/operator fees fit within the retail-to-wholesale margin. Preview only; no payment is performed.',
+          pricingBasis: 'DT_ONE_WHOLESALE_PLUS_PGNT_FEE_PLUS_STRIPE',
+          note: 'Customer charge covers verified DT One Wholesale, configured PGNT/operator fees, and estimated Stripe fees. DT One Retail is shown as a reference only. Preview only; no payment is performed.',
         };
       } catch (previewError) {
         customerPricePreview = {
