@@ -36,7 +36,7 @@ test('bulk price update changes only Retail and Wholesale EUR cents, never activ
   assert.match(update, /price_eur_cents = \$1/);
   assert.match(update, /wholesale_price_eur_cents = \$2/);
   const setClause = update.slice(update.indexOf('SET'), update.indexOf('WHERE'));
-  assert.doesNotMatch(setClause, /active\\s*=/);
+  assert.doesNotMatch(setClause, /active\s*=/);
   assert.match(source, /active = FALSE/);
   assert.match(source, /productActivationChanged: false/);
   assert.match(source, /paymentsCreated: false/);
