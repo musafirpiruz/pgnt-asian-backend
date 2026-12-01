@@ -58,7 +58,7 @@ test('provider import and refresh routes require exact EUR cent amounts and EUR 
 });
 
 test('admin explains cost-plus customer pricing and keeps retail as a reference', () => {
-  assert.match(admin, /DT One عمده نرخ/);
+  assert.match(admin, /Wholesale عمده نرخ/);
   assert.match(admin, /Stripe فیس/);
   assert.doesNotMatch(admin, /ثابت €0\.49 دی/);
 });
