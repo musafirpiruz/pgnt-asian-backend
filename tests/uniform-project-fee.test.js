@@ -41,6 +41,14 @@ test('unapproved fixed-fee migration 038 is not registered or retained', () => {
   assert.equal(fs.existsSync(path.join(root, 'migrations', '038_uniform_project_fee_049.sql')), false);
 });
 
+
+test('provider import and refresh routes require exact EUR cent amounts and EUR price units', () => {
+  assert.match(server, /function isExactEuroCentAmount\(value\)/);
+  assert.ok((server.match(/isExactEuroCentAmount\(retailEur\)/g) || []).length >= 3);
+  assert.ok((server.match(/retailPriceCurrency !== 'EUR'/g) || []).length >= 3);
+  assert.ok((server.match(/wholesalePriceCurrency !== 'EUR'/g) || []).length >= 3);
+});
+
 test('admin explains exact DT One retail pricing and fail-closed margin policy', () => {
   assert.match(admin, /DT One له Retail نرخ سره برابر/);
   assert.match(admin, /Checkout لپاره نه منل کېږي/);
