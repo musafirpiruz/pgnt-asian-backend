@@ -8,6 +8,7 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '..', 'dtone-master-price-refresh.js'), 'utf8');
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 const migrations = fs.readFileSync(path.join(__dirname, '..', 'migrate.js'), 'utf8');
+const adminPage = fs.readFileSync(path.join(__dirname, '..', 'admin-dtone-master-reconciliation.html'), 'utf8');
 
 test('bulk price refresh requires completed pinned 2,080-product report', () => {
   assert.match(source, /status !== 'completed'/);
@@ -63,6 +64,14 @@ test('margin is checked with the existing checkout pricing functions and blocked
   assert.match(source, /calculateFinalPrice/);
   assert.match(source, /margin_blocked/);
   assert.match(source, /checkout remains fail-closed/);
+});
+
+test('Admin UI offers one-product approval and explicit selected-only approval', () => {
+  assert.match(adminPage, /یوازې دا محصول تایید کړئ/);
+  assert.match(adminPage, /ټاکل شوي محصولات تایید او اصلاح کړئ/);
+  assert.match(adminPage, /price-candidate-check/);
+  assert.match(adminPage, /نور محصولات به نه تاییدېږي/);
+  assert.match(adminPage, /productIds:ids/);
 });
 
 test('all price changes are auditable and the audit migration is registered', () => {
