@@ -17,6 +17,7 @@ function product(overrides = {}) {
     },
     tags: ['AIRTIME'],
     benefits: [{ type: 'CREDITS', unit: 'AFN' }],
+    validity: { quantity: 30, unit: 'DAY' },
     ...overrides,
   };
 }
@@ -30,6 +31,7 @@ test('classifies Mobile/Airtime fixed recharge as customer-facing airtime', () =
   assert.equal(result.productType, 'FIXED_VALUE_RECHARGE');
   assert.deepEqual(result.reasons, []);
   assert.deepEqual(result.providerBenefits, [{ type: 'CREDITS', unit: 'AFN' }]);
+  assert.deepEqual(result.providerValidity, { quantity: 30, unit: 'DAY' });
 });
 
 test('classifies Mobile/Data products only when DATA benefit is present', () => {
@@ -38,10 +40,12 @@ test('classifies Mobile/Data products only when DATA benefit is present', () => 
     service: { id: 1, name: 'Mobile', subservice: { id: 13, name: 'Data' } },
     tags: ['DATA'],
     benefits: [{ type: 'DATA', unit: 'GB' }],
+    validity: { quantity: 7, unit: 'DAY' },
   }));
   assert.equal(result.eligible, true);
   assert.equal(result.customerCategory, 'INTERNET');
   assert.deepEqual(result.providerBenefits, [{ type: 'DATA', unit: 'GB' }]);
+  assert.deepEqual(result.providerValidity, { quantity: 7, unit: 'DAY' });
 });
 
 test('includes a Mobile/Bundle only when the provider confirms a DATA benefit', () => {
