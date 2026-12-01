@@ -83,7 +83,7 @@ test('catalog price discrepancy is explicitly reported and cannot be mistaken fo
   assert.match(route, /catalogRetailPriceEur/);
   assert.match(route, /calculatedPriceMinusCatalogRetailEur/);
   assert.match(route, /catalogRetailPriceMatchesCalculatedPrice/);
-  assert.match(route, /Customer charge equals DT One Retail exactly/);
+  assert.match(route, /Customer charge is the minimum safe EUR-cent price covering DT One Wholesale/);
   assert.match(route, /remainingProjectMarginEur/);
 });
 
