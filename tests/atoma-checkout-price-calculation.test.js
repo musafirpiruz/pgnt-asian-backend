@@ -48,12 +48,11 @@ test('ATOMA price is grossed up from Wholesale when DT One Retail is below the s
   assert.equal(quote.remainingProjectMarginCents, 0);
 });
 
-test('production calculator uses DT One retail as final price and never grosses it up', () => {
+test('production calculator uses Wholesale plus configured fees and keeps Retail as reference', () => {
   const source = server.slice(start, end);
   assert.ok(source.includes('product.priceCents'));
   assert.ok(source.includes('finalPriceCents,'));
   assert.ok(source.includes('finalPriceCents - wholesaleCostCents - estimatedStripeFeeCents'));
-  assert.ok(!source.includes('while ('));
   assert.ok(source.includes('DT One Retail remains a market-reference value'));
 });
 
