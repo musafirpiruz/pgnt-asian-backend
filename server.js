@@ -824,22 +824,19 @@ async function resolveProductPricing(client, country, operator, product, pricing
     operatorFeeCents: fixed, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
-// Calculate the final customer price from the verified DT One Retail value.
+// Calculate a cost-plus customer price from DT One Wholesale.
+// DT One Retail remains a market-reference value; it is not a checkout ceiling.
+// The customer charge is the smallest EUR-cent amount that covers Wholesale,
+// the configured Stripe fee at that charge, and the configured PGNT fee.
 function calculateFinalPrice(product, pricing) {
-  // DT One Retail is the customer-facing price. Never gross it up or substitute
-  // Wholesale: Stripe and PGNT costs must fit inside the Retail-Wholesale margin.
   const retailPriceCents = requirePositiveInteger(
     product.priceCents,
-    'verified DT One retail price in EUR cents'
+    'verified DT One retail reference price in EUR cents'
   );
   const wholesaleCostCents = requirePositiveInteger(
     product.wholesalePriceCents,
     'verified DT One wholesale price in EUR cents'
   );
-  if (retailPriceCents < wholesaleCostCents) {
-    throw new Error('DT One Retail price is below the verified Wholesale cost.');
-  }
-
   const feeCents = requireNonNegativeInteger(pricing.feeCents, 'fee');
   const bonusPercent = Number(pricing.bonusPercent);
   if (!Number.isFinite(bonusPercent) || bonusPercent < 0 || bonusPercent > 100) {
@@ -855,20 +852,39 @@ function calculateFinalPrice(product, pricing) {
     'Stripe fixed fee'
   );
 
-  const estimatedStripeFeeCents =
-    Math.ceil(retailPriceCents * stripeFeePercent / 100) + stripeFixedFeeCents;
-  const netAfterWholesaleAndStripeCents =
-    retailPriceCents - wholesaleCostCents - estimatedStripeFeeCents;
-  if (retailPriceCents < 50) {
-    throw new Error('DT One Retail price is below Stripe’s €0.50 minimum EUR charge.');
+  const requiredNetCents = wholesaleCostCents + feeCents;
+  const stripeFeeFor = (chargeCents) =>
+    Math.ceil(chargeCents * stripeFeePercent / 100) + stripeFixedFeeCents;
+  const netAfterCosts = (chargeCents) =>
+    chargeCents - stripeFeeFor(chargeCents);
+
+  // Find the lowest cent-level charge satisfying:
+  // charge - Stripe(charge) - Wholesale >= PGNT fee.
+  let low = 50;
+  let high = Math.max(50, requiredNetCents + stripeFixedFeeCents + 1);
+  while (netAfterCosts(high) < requiredNetCents) {
+    if (high > Number.MAX_SAFE_INTEGER / 2) {
+      throw new Error('Could not safely calculate the EUR customer price.');
+    }
+    high *= 2;
   }
-  if (netAfterWholesaleAndStripeCents < feeCents) {
-    throw new Error('DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.');
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (netAfterCosts(middle) >= requiredNetCents) high = middle;
+    else low = middle + 1;
+  }
+
+  const finalPriceCents = low;
+  const estimatedStripeFeeCents = stripeFeeFor(finalPriceCents);
+  const netAfterWholesaleAndStripeCents =
+    finalPriceCents - wholesaleCostCents - estimatedStripeFeeCents;
+  if (finalPriceCents < 50 || netAfterWholesaleAndStripeCents < feeCents) {
+    throw new Error('Could not calculate a safe EUR customer price covering Wholesale, Stripe fees, and the configured PGNT fee.');
   }
 
   return {
     currency: 'EUR',
-    basePriceCents: retailPriceCents,
+    basePriceCents: wholesaleCostCents,
     retailPriceCents,
     wholesaleCostCents,
     feeCents,
@@ -877,11 +893,12 @@ function calculateFinalPrice(product, pricing) {
     remainingProjectMarginCents: netAfterWholesaleAndStripeCents - feeCents,
     stripeFeePercent,
     stripeFixedFeeCents,
-    finalPriceCents: retailPriceCents,
+    finalPriceCents,
     bonusPercent,
-    formattedBasePrice: formatEuro(retailPriceCents),
+    priceAboveRetailCents: Math.max(0, finalPriceCents - retailPriceCents),
+    formattedBasePrice: formatEuro(wholesaleCostCents),
     formattedFee: formatEuro(feeCents),
-    formattedFinalPrice: formatEuro(retailPriceCents),
+    formattedFinalPrice: formatEuro(finalPriceCents),
   };
 }
 
@@ -1060,9 +1077,10 @@ app.get('/api/payment-currencies', async (req, res) => {
 // Database/configuration/calculation failures are service errors, not HTTP 404.
 function isRetailPricingUnavailableError(error) {
   const message = String(error?.message || '');
-  return message.includes('DT One Retail price') ||
-    message.includes('verified DT One retail price') ||
-    message.includes('verified DT One wholesale price');
+  return message.includes('verified DT One retail reference price') ||
+    message.includes('verified DT One wholesale price') ||
+    message.includes('Could not safely calculate the EUR customer price') ||
+    message.includes('Could not calculate a safe EUR customer price');
 }
 
 function classifyPricingQuoteError(error) {
@@ -1070,7 +1088,7 @@ function classifyPricingQuoteError(error) {
   if (isRetailPricingUnavailableError(error)) {
     return {
       statusCode: 409,
-      publicMessage: 'This product is not eligible for checkout at the current DT One Retail price.',
+      publicMessage: 'This product cannot be safely priced from the verified DT One Wholesale and configured fees.',
     };
   }
   if (message === 'Product not found.') {
@@ -1402,7 +1420,7 @@ app.post('/api/payments/checkout', optionalCheckoutFirebaseAuth, async (req, res
     }
     if (isRetailPricingUnavailableError(error)) {
       return res.status(409).json({
-        code: 'DTONE_RETAIL_MARGIN_INSUFFICIENT',
+        code: 'COST_PLUS_PRICING_UNAVAILABLE',
         error: 'This product is not eligible for checkout at the current DT One Retail price.',
       });
     }
@@ -5480,7 +5498,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           productPricePreviews,
           eligibleCount: productPricePreviews.filter(product => product.eligibleForCheckout).length,
           blockedCount: productPricePreviews.filter(product => product.eligibleForCheckout === false).length,
-          note: 'Eligible customer prices equal DT One Retail exactly. Stripe and configured PGNT/operator fees must fit inside the retail-to-wholesale margin. Preview only; blocked products cannot be checked out.',
+          note: 'Customer prices are calculated from DT One Wholesale plus the configured Stripe fee and PGNT/operator fee. DT One Retail is shown as a market reference and is not a price ceiling. Preview only; blocked products cannot be checked out.',
         };
       } catch (_) {
         pricingPreview = {
@@ -6329,7 +6347,7 @@ app.get('/api/admin/catalog/:productId/pricing', requireAdmin, async (req, res) 
           estimatedStripeFeeEur: Number((preview.estimatedStripeFeeCents / 100).toFixed(2)),
           remainingProjectMarginEur: Number((preview.remainingProjectMarginCents / 100).toFixed(2)),
           eligibleForCheckout: true,
-          note: 'Customer charge equals DT One Retail exactly. Stripe and configured PGNT/operator fees fit within the retail-to-wholesale margin. Preview only; no payment is performed.',
+          note: 'Customer charge is the minimum safe EUR-cent price covering DT One Wholesale, the estimated Stripe fee, and the configured PGNT/operator fee. DT One Retail is a market reference only. Preview only; no payment is performed.',
         };
       } catch (previewError) {
         customerPricePreview = {
