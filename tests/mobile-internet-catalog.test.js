@@ -62,7 +62,7 @@ test('provider benefits migration is additive and preserves existing product act
   assert.match(migrate, /039_dtone_provider_benefits/);
   assert.match(validityMigration, /ADD COLUMN IF NOT EXISTS provider_validity JSONB/);
   assert.match(validityMigration, /product-level validity object/);
-  assert.doesNotMatch(validityMigration, /UPDATE\\s+product_catalog/i);
+  assert.doesNotMatch(validityMigration, /UPDATE\s+product_catalog/i);
 });
 
 test('Flutter exposes Airtime and Internet service choices and loads only server catalog products', () => {
