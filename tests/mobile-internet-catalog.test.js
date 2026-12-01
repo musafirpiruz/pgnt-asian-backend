@@ -74,3 +74,22 @@ test('Flutter exposes Airtime and Internet service choices and loads only server
   assert.match(flutter, /product\['validity'\]/);
   assert.match(flutter, /'Unlimited'/);
 });
+
+test('Flutter home follows the requested PGNT reference layout without removing existing tabs', () => {
+  for (const token of [
+    '_buildScreenshotHeader()',
+    'Icons.workspace_premium_rounded',
+    "serviceButton('TOPUP'",
+    "serviceButton('INTERNET'",
+    "'Country'",
+    'FlutterContacts.native.showPicker',
+    "label: 'Ticket'",
+    "label: 'Wallet'",
+    "label: 'Call'",
+    "label: 'Help'",
+    'Widget buildCall()',
+    'buildHistory()',
+    'buildWallet()',
+    'buildSupport()',
+  ]) assert.ok(flutter.includes(token), 'missing reference design element: ' + token);
+});
