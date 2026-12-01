@@ -1834,7 +1834,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
       if (!mounted ||
           countryCode != selectedCountry.code ||
           amount != selectedAmount ||
-          catalogProductId != (selectedServiceCategory == 'INTERNET' ? selectedInternetProduct?['catalogProductId']?.toString() : null) ||
+          catalogProductId != (selectedServiceCategory == 'INTERNET' ? selectedInternetProduct == null ? null : selectedInternetProduct!['catalogProductId']?.toString() : null) ||
           operator.operatorKey != selectedOperator?.operatorKey || operator.name != selectedOperator?.name) {
         return;
       }
@@ -1847,7 +1847,7 @@ class _PgntHomePageState extends State<PgntHomePage> {
       if (!mounted ||
           countryCode != selectedCountry.code ||
           amount != selectedAmount ||
-          catalogProductId != (selectedServiceCategory == 'INTERNET' ? selectedInternetProduct?['catalogProductId']?.toString() : null) ||
+          catalogProductId != (selectedServiceCategory == 'INTERNET' ? selectedInternetProduct == null ? null : selectedInternetProduct!['catalogProductId']?.toString() : null) ||
           operator.operatorKey != selectedOperator?.operatorKey || operator.name != selectedOperator?.name) {
         return;
       }
