@@ -142,6 +142,7 @@ function evaluateDtOneCatalogMatch(catalog, providerProduct) {
       customerCategory: metadata.customerCategory,
       tags: metadata.tags,
       benefitTypes: metadata.benefitTypes,
+      providerBenefits: metadata.providerBenefits,
       amount: providerAmount,
       retailPriceEurCents: retailCents,
       wholesalePriceEurCents: wholesaleCents,
