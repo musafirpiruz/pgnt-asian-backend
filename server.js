@@ -945,6 +945,7 @@ async function getProductQuote(productId, country) {
       basePriceCents: price.basePriceCents,
       retailPriceCents: price.retailPriceCents,
       wholesaleCostCents: price.wholesaleCostCents,
+      priceAboveRetailCents: price.priceAboveRetailCents,
       wholesaleCostConfigured: product.wholesalePriceCents !== null,
       feeCents: price.feeCents,
       estimatedStripeFeeCents: price.estimatedStripeFeeCents,
@@ -1081,6 +1082,7 @@ app.get('/api/payment-currencies', async (req, res) => {
 function isRetailPricingUnavailableError(error) {
   const message = String(error?.message || '');
   return message.includes('verified DT One retail reference price') ||
+    message.includes('DT One Retail reference price is below') ||
     message.includes('verified DT One wholesale price') ||
     message.includes('Could not safely calculate the EUR customer price') ||
     message.includes('Could not calculate a safe EUR customer price');
