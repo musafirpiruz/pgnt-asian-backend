@@ -139,7 +139,12 @@ test('automatic country catalog preview reports individual DT One detail failure
   assert.match(route, /detailProductsVerified: detailedProducts\.length/);
   assert.match(route, /detailLookupFailureCount: detailLookupFailures\.length/);
   assert.match(route, /detailLookupFailures/);
-  assert.match(route, /complete: detailLookupFailures\.length === 0/);
+  assert.match(route, /detailLookupPendingCount/);
+  assert.match(route, /rateLimitDetails/);
+  assert.match(route, /detailResponse\.status === 429/);
+  assert.match(route, /dtone_rate_limited/);
+  assert.match(route, /break;/);
+  assert.match(route, /complete: detailLookupFailures\.length === 0 && detailLookupPendingCount === 0/);
   assert.match(route, /if \(detailLookupFailures\.length > 0\)/);
   assert.match(route, /no catalog rows were changed/);
 });
