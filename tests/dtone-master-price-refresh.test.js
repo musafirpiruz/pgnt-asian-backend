@@ -6,6 +6,7 @@ const {
   exactEuroCents,
   isPriceOnlyMismatch,
   classifyPriceRefreshItem,
+  classifyPricingFailure,
 } = require('../dtone-master-price-refresh');
 
 test('parses only exact positive EUR cent amounts', () => {
@@ -75,4 +76,23 @@ test('accepts only the explicit ATOMA Afghanistan operator alias', () => {
     catalogRows:[{...item().catalogRows[0],country:'AF',operator:'ATOMA',currency:'AFN'}],
   });
   assert.equal(classifyPriceRefreshItem(sample,sample.catalogRows).status,'eligible');
+});
+
+test('classifies only a confirmed Retail margin shortfall as margin_blocked', () => {
+  assert.equal(classifyPricingFailure(new Error(
+    'DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.'
+  )).status, 'margin_blocked');
+});
+
+test('keeps missing settings, invalid settings and database errors unverified', () => {
+  for (const message of [
+    'Pricing settings are not configured.',
+    'Pricing settings are disabled or invalid.',
+    'Invalid Stripe fee percentage.',
+    'database connection failed',
+  ]) {
+    const result = classifyPricingFailure(new Error(message));
+    assert.equal(result.status, 'unverified');
+    assert.equal(result.message, message);
+  }
 });
