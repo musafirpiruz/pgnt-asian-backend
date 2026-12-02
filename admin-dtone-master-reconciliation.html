@@ -46,7 +46,7 @@ progress{width:100%;height:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 <section class="card">
 <h2>د DT One د شبکې د نرخونو تایید</h2>
 <p class="muted">د هر هېواد، Operator، Service او Subservice لپاره یوه نمونه تایید کړئ. یوازې د همدې ډلې وړ، غیرفعال محصولات د DT One له Retail/Wholesale نرخونو سره اصلاح کېږي. د ګټې شرط نه پوره کوونکي، فعال او نامعلوم محصولات نه بدلېږي. هېڅ محصول نه فعالېږي.</p>
-<button class="secondary" id="pricePreview">د نرخونو Preview</button>
+<div class="actions"><button class="secondary" id="pricePreview">د نرخونو Preview</button><button class="secondary" id="downloadPricePreview">د Preview تفصیلي راپور واخلئ</button></div>
 <div id="pricePreviewBox" class="notice" role="status">د نرخونو Preview لا نه دی جوړ شوی.</div>
 <div id="priceCandidateList" aria-live="polite"></div>
 </section>
@@ -198,14 +198,34 @@ async function loadPricePreview(){
    'وړ محصولات: '+approvalGroups.reduce((sum,x)=>sum+x.eligibleCount,0),
    'د ګټې شرط نه پوره کوي: '+approvalGroups.reduce((sum,x)=>sum+x.marginBlockedCount,0),
    'د ګټې حالت نه شي تاییدېدای: '+approvalGroups.reduce((sum,x)=>sum+x.unverifiedCount,0),
-   'د کتالوګ د ارزونې تفصیل:',...classificationLines,data.note
+   'د کتالوګ د ارزونې تفصیل:',...classificationLines,
+   'د هرې ډلې د نمونو پېژندنه:',
+   ...Object.entries(data.classificationSamples||{}).flatMap(([reason,samples])=>[
+    reason+':',
+    ...samples.map(sample=>'ID '+sample.productId+
+     ' | Expected type='+sample.expectedProductType+
+     ' | Provider type='+sample.providerProductType+
+     ' | Expected service='+sample.expectedService+
+     ' | Provider service='+sample.providerService+
+     ' | Catalog rows='+sample.catalogRowsFound)
+   ]),
+   data.note
   ].join('\\n');
+  window.currentPricePreview=data;
   renderApprovalGroups();
  }finally{byId('pricePreview').disabled=false;}
 }
 byId('pricePreview').addEventListener('click',async()=>{
  try{await loadPricePreview();}
  catch(error){byId('pricePreviewBox').textContent='Preview ناکام شو: '+error.message;}
+});
+byId('downloadPricePreview').addEventListener('click',()=>{
+ const data=window.currentPricePreview;
+ if(!data){byId('pricePreviewBox').textContent='لومړی د نرخونو Preview جوړ کړئ.';return;}
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob);const link=document.createElement('a');
+ link.href=url;link.download='pgnt-dtone-price-refresh-preview-'+runId.value.trim()+'.json';
+ document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });
 </script>
 </body>
