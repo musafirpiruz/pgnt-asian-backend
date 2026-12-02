@@ -23,10 +23,12 @@ test('all reconciliation endpoints require the existing admin authentication mid
   assert.match(source, /\/api\/admin\/dtone\/master-reconciliation\/runs/);
 });
 
-test('workbook upload requires an explicit read-only confirmation and strict XLSX parser', () => {
-  assert.match(source, /express\.raw\(\{ type: XLSX_MIME, limit: '2mb' \}\)/);
+test('workbook and pinned CSV uploads require explicit read-only confirmation and strict parsers', () => {
+  assert.match(source, /express\.raw\(\{ type: \[XLSX_MIME, CSV_MIME, 'application\/csv' \], limit: '10mb' \}\)/);
   assert.match(source, /x-read-only-confirmation/);
   assert.match(source, /parseOfficialMasterWorkbook/);
+  assert.match(source, /parseOfficialMasterCsv/);
+  assert.match(source, /contentType === CSV_MIME/);
 });
 
 test('refuses the implicit pre-production fallback and records the explicit DT One API origin', () => {
