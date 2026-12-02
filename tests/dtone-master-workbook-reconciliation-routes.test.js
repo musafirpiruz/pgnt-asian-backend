@@ -24,7 +24,7 @@ test('all reconciliation endpoints require the existing admin authentication mid
 });
 
 test('workbook and pinned CSV uploads require explicit read-only confirmation and strict parsers', () => {
-  assert.match(source, /express\.raw\(\{ type: \[XLSX_MIME, CSV_MIME, 'application\/csv' \], limit: '10mb' \}\)/);
+  assert.match(source, /express\.raw\(\{ type: \[XLSX_MIME, CSV_MIME, 'application\/csv'\], limit: '10mb' \}\)/);
   assert.match(source, /x-read-only-confirmation/);
   assert.match(source, /parseOfficialMasterWorkbook/);
   assert.match(source, /parseOfficialMasterCsv/);
