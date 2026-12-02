@@ -197,9 +197,9 @@ async function runMigration() {
       await client.query(`
         INSERT INTO pricing_settings
           (country, fee_eur_cents, afn_per_eur, bonus_percent, active, updated_at)
-        VALUES ('AF', 59, 72.9927, 2.00, TRUE, NOW())
+        VALUES ('AF', 49, 72.9927, 2.00, TRUE, NOW())
         ON CONFLICT (country) DO UPDATE SET
-          fee_eur_cents = 59,
+          fee_eur_cents = 49,
           afn_per_eur = 72.9927,
           updated_at = NOW();
         INSERT INTO schema_migrations (version)
@@ -430,10 +430,10 @@ async function runMigration() {
             (country, fee_eur_cents, afn_per_eur, bonus_percent,
              stripe_fee_percent, stripe_fixed_fee_cents, active, updated_at)
           VALUES
-            ('AF', 79, 72.8325, 0, 1.500, 25, TRUE, NOW()),
-            ('PK', 79, 310.7630, 0, 1.500, 25, TRUE, NOW()),
-            ('IN', 79, 106.4700, 0, 1.500, 25, TRUE, NOW()),
-            ('BD', 79, 138.6300, 0, 1.500, 25, TRUE, NOW())
+            ('AF', 49, 72.8325, 0, 1.500, 25, TRUE, NOW()),
+            ('PK', 49, 310.7630, 0, 1.500, 25, TRUE, NOW()),
+            ('IN', 49, 106.4700, 0, 1.500, 25, TRUE, NOW()),
+            ('BD', 49, 138.6300, 0, 1.500, 25, TRUE, NOW())
           ON CONFLICT (country) DO NOTHING;
 
           UPDATE pricing_settings
@@ -909,8 +909,14 @@ async function runMigration() {
       { version: "040_dtone_provider_validity", file: "040_dtone_provider_validity.sql" },
       { version: "041_dtone_catalog_price_refresh_audit", file: "041_dtone_catalog_price_refresh_audit.sql" },
       { version: "042_dtone_network_price_approvals", file: "042_dtone_network_price_approvals.sql" },
+      { version: "043_standard_pgnt_app_fee_49_cents", file: "043_standard_pgnt_app_fee_49_cents.sql" },
     ];
     for (const migration of canonicalCountryMigrations) {
+      if (migration.version === "043_standard_pgnt_app_fee_49_cents" &&
+          process.env.PGNT_APPLY_STANDARD_APP_FEE_49 !== "true") {
+        console.log("Migration 043 skipped: explicit environment opt-in is required; existing pricing settings are unchanged.");
+        continue;
+      }
       const applied = await client.query(
         "SELECT 1 FROM schema_migrations WHERE version = $1 LIMIT 1",
         [migration.version]
