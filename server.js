@@ -6395,8 +6395,8 @@ app.get('/api/admin/catalog/:productId/pricing', requireAdmin, async (req, res) 
           estimatedStripeFeeEur: Number((preview.estimatedStripeFeeCents / 100).toFixed(2)),
           remainingProjectMarginEur: Number((preview.remainingProjectMarginCents / 100).toFixed(2)),
           eligibleForCheckout: true,
-          pricingBasis: 'DT_ONE_WHOLESALE_PLUS_PGNT_FEE_PLUS_STRIPE',
-          note: 'Customer charge covers verified DT One Wholesale, configured PGNT/operator fees, and estimated Stripe fees. DT One Retail is shown as a reference only. Preview only; no payment is performed.',
+          pricingBasis: 'DT_ONE_RETAIL_MINUS_WHOLESALE_AND_FEES',
+          note: 'Customer charge is the verified DT One Retail price. Wholesale, configured PGNT/operator fees, and estimated Stripe fees must fit within the Retail-to-Wholesale margin. Preview only; no payment is performed.',
         };
       } catch (previewError) {
         customerPricePreview = {
