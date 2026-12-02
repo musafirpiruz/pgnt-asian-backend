@@ -93,11 +93,12 @@ async function refresh(){
 }
 byId('startRun').addEventListener('click',async()=>{
  const file=byId('workbook').files[0];
+ const isCsv=/\\.csv$/i.test(file?.name||'');
  if(!key.value){statusBox.textContent='لومړی Admin API Key ولیکئ.';return;}
- if(!file){statusBox.textContent='رسمي Excel فایل وټاکئ.';return;}
+ if(!file){statusBox.textContent='تایید شوی Excel یا CSV فایل وټاکئ.';return;}
  if(!byId('confirmReadOnly').checked){statusBox.textContent='د Read-only تصدیق شرط تایید کړئ.';return;}
  if(!confirm('ایا د منظور شوي ۲٬۰۸۰ محصولاتو لپاره یوازې Read-only تصدیق پیل کړو؟ هېڅ محصول نه واردېږي او نه فعالېږي.'))return;
- byId('startRun').disabled=true;statusBox.textContent='Excel تاییدېږي او جلا Staging Report جوړېږي…';
+ byId('startRun').disabled=true;statusBox.textContent='فایل تاییدېږي او جلا Staging Report جوړېږي…';
  try{
   const data=await request('/api/admin/dtone/master-reconciliation/runs',{
    method:'POST',
