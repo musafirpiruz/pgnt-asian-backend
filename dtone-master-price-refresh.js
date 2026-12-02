@@ -87,6 +87,16 @@ function classifyPriceRefreshItem(item, catalogRows) {
   return { status: 'eligible', retailCents, wholesaleCents, catalog };
 }
 
+function classifyPricingFailure(error) {
+  const message = String(error?.message || 'Pricing could not be verified.').slice(0, 180);
+  return {
+    status: message === 'DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.'
+      ? 'margin_blocked'
+      : 'unverified',
+    message,
+  };
+}
+
 function registerDtOneMasterPriceRefreshRoutes({
   app, express, pool, requireAdmin, getPricingSettings, resolveProductPricing, calculateFinalPrice,
 }) {
@@ -175,14 +185,11 @@ function registerDtOneMasterPriceRefreshRoutes({
           }, productPricing);
           marginStatus = 'margin_ok';
         } catch (error) {
-          const message = String(error?.message || 'Pricing could not be verified.').slice(0, 180);
-          // Only the explicit Retail-versus-cost coverage failure is a margin
-          // failure. Missing/invalid settings, DB errors and other unexpected
-          // pricing failures are unverified and must not be reported as margin.
-          marginStatus = message === 'DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.'
-            ? 'margin_blocked'
-            : 'unverified';
-          marginError = message;
+          // Only a confirmed Retail margin shortfall is margin_blocked.
+          // Configuration, database and unexpected failures remain unverified.
+          const failure = classifyPricingFailure(error);
+          marginStatus = failure.status;
+          marginError = failure.message;
         }
         candidates.push({
           productId: String(item.product_id),
@@ -397,5 +404,6 @@ module.exports = {
   exactEuroCents,
   isPriceOnlyMismatch,
   classifyPriceRefreshItem,
+  classifyPricingFailure,
   registerDtOneMasterPriceRefreshRoutes,
 };
