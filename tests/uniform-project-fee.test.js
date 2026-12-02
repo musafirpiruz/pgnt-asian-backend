@@ -38,11 +38,11 @@ test('admin country pricing no longer rejects values other than 49 cents', () =>
 });
 
 
-test('quote and checkout use the shared wholesale-based calculator and retain provider retail as a reference', () => {
+test('quote and checkout use the shared Retail-based calculator and enforce margin coverage', () => {
   assert.match(server, /require\('\.\/pricing-calculator'\)/);
   assert.match(server, /calculateFinalPrice\(product, pricing\)/);
-  assert.match(server, /DT One Retail remains a reference\/validation value, not the customer charge/);
-  assert.match(server, /pricingBasis: 'DT_ONE_WHOLESALE_PLUS_PGNT_FEE_PLUS_STRIPE'/);
+  assert.match(server, /Customer charge is the verified DT One Retail price/);
+  assert.match(server, /pricingBasis: 'DT_ONE_RETAIL_MINUS_WHOLESALE_AND_FEES'/);
 });
 
 test('unapproved fixed-fee migration 038 is not registered or retained', () => {
