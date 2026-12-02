@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - integration/four-country-fx-dtone-reconciliation
+      - integration/data-bundles-price-reconciliation
 
 jobs:
   test:
