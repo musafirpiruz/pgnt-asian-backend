@@ -93,7 +93,7 @@ async function refresh(){
 }
 byId('startRun').addEventListener('click',async()=>{
  const file=byId('workbook').files[0];
- const isCsv=/\\.csv$/i.test(file?.name||'');
+ const isCsv=/\.csv$/i.test(file?.name||'');
  if(!key.value){statusBox.textContent='لومړی Admin API Key ولیکئ.';return;}
  if(!file){statusBox.textContent='تایید شوی Excel یا CSV فایل وټاکئ.';return;}
  if(!byId('confirmReadOnly').checked){statusBox.textContent='د Read-only تصدیق شرط تایید کړئ.';return;}
