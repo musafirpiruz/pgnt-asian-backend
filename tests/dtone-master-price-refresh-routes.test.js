@@ -90,6 +90,6 @@ test('price refresh rejects incomplete verification runs with lookup errors or p
   assert.match(source, /lookup_error_count/);
   assert.match(source, /pending_item_count/);
   assert.match(source, /in_progress_item_count/);
-  assert.match(source, /Number\\(runSummary\\.verified_item_count\\) !== 2080/);
-  assert.match(source, /Number\\(runSummary\\.lookup_error_count\\) !== 0/);
+  assert.match(source, /Number\(runSummary\.verified_item_count\) !== 2080/);
+  assert.match(source, /Number\(runSummary\.lookup_error_count\) !== 0/);
 });
