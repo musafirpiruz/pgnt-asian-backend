@@ -131,13 +131,17 @@ test('admin DT One page exposes the automatic country catalog preview and confir
 });
 
 
-test('automatic country catalog sync verifies full DT One product details before pricing or import', () => {
+test('automatic country catalog preview reports individual DT One detail failures without hiding verified products', () => {
   const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
   const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
   const route = server.slice(start, end);
   assert.match(route, /\/v1\/products\/\$\{listedProduct\.id\}/);
   assert.match(route, /detailProductsVerified: detailedProducts\.length/);
-  assert.match(route, /Could not verify full DT One product details/);
+  assert.match(route, /detailLookupFailureCount: detailLookupFailures\.length/);
+  assert.match(route, /detailLookupFailures/);
+  assert.match(route, /complete: detailLookupFailures\.length === 0/);
+  assert.match(route, /if \(detailLookupFailures\.length > 0\)/);
+  assert.match(route, /no catalog rows were changed/);
 });
 
 test('automatic catalog admin confirmation keeps the admin key available for the second step', () => {
