@@ -191,13 +191,15 @@ async function loadPricePreview(){
  try{
   const data=await request('/api/admin/dtone/master-reconciliation/runs/'+encodeURIComponent(runId.value.trim())+'/price-refresh-preview');
   approvalGroups=data.approvalGroups||[];
+  const classificationLines=Object.entries(data.counts||{}).sort(([a],[b])=>a.localeCompare(b)).map(([reason,count])=>'د '+reason+' شمېر: '+count);
   byId('pricePreviewBox').textContent=[
    'Run ID: '+data.runId,'د نرخ توپیر لرونکي توکي: '+data.totalMismatchItems,
    'د شبکې/خدمت ډلې: '+approvalGroups.length,
    'وړ محصولات: '+approvalGroups.reduce((sum,x)=>sum+x.eligibleCount,0),
    'د ګټې شرط نه پوره کوي: '+approvalGroups.reduce((sum,x)=>sum+x.marginBlockedCount,0),
-   'د ګټې حالت نه شي تاییدېدای: '+approvalGroups.reduce((sum,x)=>sum+x.unverifiedCount,0),data.note
-  ].join('\n');
+   'د ګټې حالت نه شي تاییدېدای: '+approvalGroups.reduce((sum,x)=>sum+x.unverifiedCount,0),
+   'د کتالوګ د ارزونې تفصیل:',...classificationLines,data.note
+  ].join('\\n');
   renderApprovalGroups();
  }finally{byId('pricePreview').disabled=false;}
 }
