@@ -175,8 +175,14 @@ function registerDtOneMasterPriceRefreshRoutes({
           }, productPricing);
           marginStatus = 'margin_ok';
         } catch (error) {
-          marginStatus = 'margin_blocked';
-          marginError = String(error?.message || 'Pricing margin could not be verified.').slice(0, 180);
+          const message = String(error?.message || 'Pricing could not be verified.').slice(0, 180);
+          // Only the explicit Retail-versus-cost coverage failure is a margin
+          // failure. Missing/invalid settings, DB errors and other unexpected
+          // pricing failures are unverified and must not be reported as margin.
+          marginStatus = message === 'DT One Retail price cannot cover DT One Wholesale, Stripe fees, and the configured PGNT fee.'
+            ? 'margin_blocked'
+            : 'unverified';
+          marginError = message;
         }
         candidates.push({
           productId: String(item.product_id),
