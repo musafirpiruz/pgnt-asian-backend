@@ -25,8 +25,8 @@ progress{width:100%;height:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 <label for="adminKey">Admin API Key</label>
 <input id="adminKey" type="password" autocomplete="off" placeholder="Admin key">
 <small>کیلي یوازې د همدې غوښتنې لپاره لېږل کېږي؛ په پاڼه یا Browser Storage کې نه ساتل کېږي.</small>
-<label for="workbook">رسمي Excel فایل (.xlsx)</label>
-<input id="workbook" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+<label for="workbook">تایید شوی Excel یا CSV فایل (.xlsx / .csv)</label>
+<input id="workbook" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
 <label><input id="confirmReadOnly" type="checkbox"> تاییدوم چې دا یوازې Read-only DT One تصدیق دی او ۲٬۰۸۰ ریکارډونه به یوازې په جلا Staging Report کې ثبتېږي، نه په product_catalog کې.</label>
 <button id="startRun">تصدیق پیل کړئ</button>
 </section>
@@ -102,7 +102,7 @@ byId('startRun').addEventListener('click',async()=>{
   const data=await request('/api/admin/dtone/master-reconciliation/runs',{
    method:'POST',
    headers:{
-    'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Type':isCsv?'text/csv':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'x-read-only-confirmation':'true',
     'x-workbook-file-name':encodeURIComponent(file.name)
    },
