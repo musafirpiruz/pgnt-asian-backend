@@ -5347,35 +5347,53 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
 
     const detailedProducts = [];
     const detailLookupFailures = [];
+    let detailLookupPendingCount = 0;
+    let rateLimitDetails = null;
     const providerList = [...providerById.values()];
-    // Product-list responses can omit authoritative EUR price fields. Verify each
-    // candidate against its DT One detail endpoint before using it for pricing/import.
-    // A single unavailable detail record must not hide all other verified preview rows.
-    for (let offset = 0; offset < providerList.length; offset += 5) {
-      const batch = providerList.slice(offset, offset + 5);
-      const verifiedBatch = await Promise.all(batch.map(async (listedProduct) => {
-        try {
-          const detailResponse = await fetch(`${DTONE_API_BASE_URL}/v1/products/${listedProduct.id}`, {
-            method: 'GET',
-            headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
-            signal: AbortSignal.timeout(20000),
+    // DT One applies an account-level RPS limit. Fetch sequentially and stop
+    // immediately on 429 rather than continuing to send requests that will fail.
+    for (let index = 0; index < providerList.length; index += 1) {
+      const listedProduct = providerList[index];
+      try {
+        const detailResponse = await fetch(`${DTONE_API_BASE_URL}/v1/products/${listedProduct.id}`, {
+          method: 'GET',
+          headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
+          signal: AbortSignal.timeout(20000),
+        });
+        const detailText = await detailResponse.text();
+        let detail = null;
+        try { detail = detailText ? JSON.parse(detailText) : null; } catch (_) {}
+        if (detailResponse.status === 429) {
+          const retryAfter = detailResponse.headers.get('retry-after');
+          rateLimitDetails = {
+            providerStatus: 429,
+            retryAfter,
+            limit: detailResponse.headers.get('x-ratelimit-limit'),
+            remaining: detailResponse.headers.get('x-ratelimit-remaining'),
+            reset: detailResponse.headers.get('x-ratelimit-reset'),
+          };
+          detailLookupFailures.push({
+            productId: String(listedProduct.id),
+            providerStatus: 429,
+            reason: 'dtone_rate_limited',
           });
-          const detailText = await detailResponse.text();
-          let detail = null;
-          try { detail = detailText ? JSON.parse(detailText) : null; } catch (_) {}
-          if (!detailResponse.ok || !detail || String(detail.id) !== String(listedProduct.id)) {
-            return { productId: String(listedProduct.id), providerStatus: detailResponse.status,
-              reason: !detailResponse.ok ? 'detail_endpoint_http_error' : 'detail_identity_or_json_mismatch' };
-          }
-          return { detail };
-        } catch (detailError) {
-          return { productId: String(listedProduct.id),
-            reason: detailError.name === 'TimeoutError' ? 'detail_endpoint_timeout' : 'detail_endpoint_request_failed' };
+          detailLookupPendingCount = providerList.length - index - 1;
+          break;
         }
-      }));
-      for (const result of verifiedBatch) {
-        if (result?.detail) detailedProducts.push(result.detail);
-        else if (result?.productId) detailLookupFailures.push(result);
+        if (!detailResponse.ok || !detail || String(detail.id) !== String(listedProduct.id)) {
+          detailLookupFailures.push({
+            productId: String(listedProduct.id),
+            providerStatus: detailResponse.status,
+            reason: !detailResponse.ok ? 'detail_endpoint_http_error' : 'detail_identity_or_json_mismatch',
+          });
+          continue;
+        }
+        detailedProducts.push(detail);
+      } catch (detailError) {
+        detailLookupFailures.push({
+          productId: String(listedProduct.id),
+          reason: detailError.name === 'TimeoutError' ? 'detail_endpoint_timeout' : 'detail_endpoint_request_failed',
+        });
       }
     }
 
@@ -5563,7 +5581,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
 
       const summary = {
         verified: true,
-        complete: detailLookupFailures.length === 0,
+        complete: detailLookupFailures.length === 0 && detailLookupPendingCount === 0,
         environment: /preprod/i.test(DTONE_API_BASE_URL) ? 'pre-production' : 'configured',
         countryIsoCode,
         country,
@@ -5573,7 +5591,9 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         uniqueProviderProducts: providerById.size,
         detailProductsVerified: detailedProducts.length,
         detailLookupFailureCount: detailLookupFailures.length,
+        detailLookupPendingCount,
         detailLookupFailures,
+        rateLimitDetails,
         validProducts: candidates.length,
         newProducts: toInsert.length,
         metadataUpdateCount: metadataUpdates.length,
