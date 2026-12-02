@@ -164,9 +164,22 @@ function registerDtOneMasterPriceRefreshRoutes({
   async function buildPreview(plan, client) {
     const counts = {};
     const candidates = [];
+    const classificationSamples = {};
     for (const item of plan.rows) {
       const decision = classifyPriceRefreshItem(item, item.catalogRows);
       counts[decision.status] = (counts[decision.status] || 0) + 1;
+      if (!classificationSamples[decision.status]) classificationSamples[decision.status] = [];
+      if (classificationSamples[decision.status].length < 5) {
+        classificationSamples[decision.status].push({
+          productId: String(item.product_id),
+          expectedProductType: String(item.expected?.productType || ''),
+          providerProductType: String(item.provider?.productType || ''),
+          expectedService: String(item.expected?.service || ''),
+          providerService: String(item.provider?.service || ''),
+          differences: Array.isArray(item.differences) ? item.differences : [],
+          catalogRowsFound: Array.isArray(item.catalogRows) ? item.catalogRows.length : 0,
+        });
+      }
       if (decision.status === 'eligible') {
         let marginStatus = 'unverified';
         let marginError = null;
@@ -244,6 +257,7 @@ function registerDtOneMasterPriceRefreshRoutes({
       status: 'preview',
       totalMismatchItems: plan.rows.length,
       counts,
+      classificationSamples,
       candidates,
       approvalGroups: [...approvalGroups.values()],
       safeToApply: candidates.some((candidate) => candidate.marginStatus === 'margin_ok'),
