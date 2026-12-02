@@ -1,6 +1,7 @@
 'use strict';
 
 const { LATEST_EXPORT_SHA256 } = require('./dtone-master-workbook-parser');
+const { SOURCE_SHA256: CSV_SOURCE_SHA256 } = require('./dtone-master-csv-parser');
 
 const PRICE_ONLY_DIFFERENCES = new Set(['retailPriceEur', 'wholesalePriceEur']);
 const COUNTRY_CURRENCY = Object.freeze({ AF: 'AFN', PK: 'PKR', IN: 'INR', BD: 'BDT' });
@@ -102,7 +103,7 @@ function registerDtOneMasterPriceRefreshRoutes({
     );
     if (!run.rowCount) return null;
     if (run.rows[0].status !== 'completed' || Number(run.rows[0].total_products) !== 2080 ||
-        String(run.rows[0].source_sha256).toLowerCase() !== LATEST_EXPORT_SHA256) {
+        ![LATEST_EXPORT_SHA256, CSV_SOURCE_SHA256].includes(String(run.rows[0].source_sha256).toLowerCase())) {
       return { run: run.rows[0], invalidRun: true, rows: [] };
     }
     const result = await client.query(
