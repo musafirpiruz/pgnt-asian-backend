@@ -5346,26 +5346,37 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
     }
 
     const detailedProducts = [];
+    const detailLookupFailures = [];
     const providerList = [...providerById.values()];
     // Product-list responses can omit authoritative EUR price fields. Verify each
     // candidate against its DT One detail endpoint before using it for pricing/import.
+    // A single unavailable detail record must not hide all other verified preview rows.
     for (let offset = 0; offset < providerList.length; offset += 5) {
       const batch = providerList.slice(offset, offset + 5);
       const verifiedBatch = await Promise.all(batch.map(async (listedProduct) => {
-        const detailResponse = await fetch(`${DTONE_API_BASE_URL}/v1/products/${listedProduct.id}`, {
-          method: 'GET',
-          headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
-          signal: AbortSignal.timeout(20000),
-        });
-        const detailText = await detailResponse.text();
-        let detail = null;
-        try { detail = detailText ? JSON.parse(detailText) : null; } catch (_) {}
-        if (!detailResponse.ok || !detail || String(detail.id) !== String(listedProduct.id)) {
-          throw new Error(`Could not verify full DT One product details for product ${listedProduct.id}; no catalog rows were changed.`);
+        try {
+          const detailResponse = await fetch(`${DTONE_API_BASE_URL}/v1/products/${listedProduct.id}`, {
+            method: 'GET',
+            headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
+            signal: AbortSignal.timeout(20000),
+          });
+          const detailText = await detailResponse.text();
+          let detail = null;
+          try { detail = detailText ? JSON.parse(detailText) : null; } catch (_) {}
+          if (!detailResponse.ok || !detail || String(detail.id) !== String(listedProduct.id)) {
+            return { productId: String(listedProduct.id), providerStatus: detailResponse.status,
+              reason: !detailResponse.ok ? 'detail_endpoint_http_error' : 'detail_identity_or_json_mismatch' };
+          }
+          return { detail };
+        } catch (detailError) {
+          return { productId: String(listedProduct.id),
+            reason: detailError.name === 'TimeoutError' ? 'detail_endpoint_timeout' : 'detail_endpoint_request_failed' };
         }
-        return detail;
       }));
-      detailedProducts.push(...verifiedBatch);
+      for (const result of verifiedBatch) {
+        if (result?.detail) detailedProducts.push(result.detail);
+        else if (result?.productId) detailLookupFailures.push(result);
+      }
     }
 
     const candidates = [];
@@ -5552,7 +5563,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
 
       const summary = {
         verified: true,
-        complete: true,
+        complete: detailLookupFailures.length === 0,
         environment: /preprod/i.test(DTONE_API_BASE_URL) ? 'pre-production' : 'configured',
         countryIsoCode,
         country,
@@ -5561,6 +5572,8 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         providerProductsSeen,
         uniqueProviderProducts: providerById.size,
         detailProductsVerified: detailedProducts.length,
+        detailLookupFailureCount: detailLookupFailures.length,
+        detailLookupFailures,
         validProducts: candidates.length,
         newProducts: toInsert.length,
         metadataUpdateCount: metadataUpdates.length,
@@ -5581,6 +5594,10 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       };
 
       if (!confirmImport) return res.json(summary);
+      if (detailLookupFailures.length > 0) {
+        return res.status(409).json({ ...summary, imported: false,
+          error: 'Some DT One product detail records could not be verified. Review the listed product IDs and retry preview; no catalog rows were changed.' });
+      }
 
       await client.query('BEGIN');
       const imported = [];
