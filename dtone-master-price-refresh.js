@@ -108,13 +108,26 @@ function registerDtOneMasterPriceRefreshRoutes({
 
   async function loadPlan(runId, client) {
     const run = await client.query(
-      'SELECT id, status, source_sha256, api_origin, total_products FROM dtone_master_reconciliation_runs WHERE id = $1',
+      `SELECT r.id, r.status, r.source_sha256, r.api_origin, r.total_products,
+              COUNT(i.product_id) FILTER (WHERE i.status IN ('matched','mismatch','missing_at_provider')) AS verified_item_count,
+              COUNT(i.product_id) FILTER (WHERE i.status = 'lookup_error') AS lookup_error_count,
+              COUNT(i.product_id) FILTER (WHERE i.status = 'pending') AS pending_item_count,
+              COUNT(i.product_id) FILTER (WHERE i.status = 'in_progress') AS in_progress_item_count
+         FROM dtone_master_reconciliation_runs r
+         LEFT JOIN dtone_master_reconciliation_items i ON i.run_id = r.id
+        WHERE r.id = $1
+        GROUP BY r.id`,
       [runId]
     );
     if (!run.rowCount) return null;
-    if (run.rows[0].status !== 'completed' || Number(run.rows[0].total_products) !== 2080 ||
-        ![LATEST_EXPORT_SHA256, CSV_SOURCE_SHA256].includes(String(run.rows[0].source_sha256).toLowerCase())) {
-      return { run: run.rows[0], invalidRun: true, rows: [] };
+    const runSummary = run.rows[0];
+    if (runSummary.status !== 'completed' || Number(runSummary.total_products) !== 2080 ||
+        Number(runSummary.verified_item_count) !== 2080 ||
+        Number(runSummary.lookup_error_count) !== 0 ||
+        Number(runSummary.pending_item_count) !== 0 ||
+        Number(runSummary.in_progress_item_count) !== 0 ||
+        ![LATEST_EXPORT_SHA256, CSV_SOURCE_SHA256].includes(String(runSummary.source_sha256).toLowerCase())) {
+      return { run: runSummary, invalidRun: true, rows: [] };
     }
     const result = await client.query(
       `SELECT i.product_id, i.expected, i.provider, i.status, i.differences,
