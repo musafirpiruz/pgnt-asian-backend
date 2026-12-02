@@ -62,5 +62,5 @@ test('admin explains wholesale-based customer pricing and separates DT One retai
   assert.match(admin, /Wholesale عمده قیمت/);
   assert.match(admin, /PGNT فیس/);
   assert.match(admin, /Operator اضافي فیس/);
-  assert.match(admin, /DT One Retail نرخ یوازې د پرتله کولو مرجع ده/);
+  assert.match(admin, /د مشتری وروستی EUR قیمت د DT One تایید شوی Retail نرخ دی/);
 });
