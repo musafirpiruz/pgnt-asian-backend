@@ -82,6 +82,19 @@ test('product discovery explicitly flags a partial result when the page safety l
 });
 
 
+
+test('automatic country catalog sync serializes bulk verification and throttles discovery plus detail requests', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  const route = server.slice(start, end);
+  assert.match(server, /DTONE_BULK_RATE_LOCK_ID = 71230941/);
+  assert.match(server, /DTONE_BULK_REQUEST_INTERVAL_MS = 1000/);
+  assert.match(route, /pg_try_advisory_lock\(\$1\)/);
+  assert.match(route, /pg_advisory_unlock\(\$1\)/);
+  assert.equal((route.match(/await waitForDtOneRequestSlot\(\);/g) || []).length, 2);
+  assert.match(route, /Another DT One bulk catalog verification is running/);
+});
+
 test('automatic country catalog discovery supports only the four configured countries', () => {
   const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
   const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
