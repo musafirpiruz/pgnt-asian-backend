@@ -48,7 +48,7 @@ const WORKBOOK_PROFILES = Object.freeze([
   }),
   Object.freeze({
     name: 'latest-four-country-export-2080',
-    filename: /^PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT(?:-\d+)?\.xlsx$/i,
+    filename: /^PGNT_DTONE_4_COUNTRY_LATEST_PRICE_EXPORT(?:-\d+)*\.xlsx$/i,
     sha256: LATEST_EXPORT_SHA256,
     rowCount: 2080,
     countryCounts: LATEST_EXPORT_COUNTRY_COUNTS,
