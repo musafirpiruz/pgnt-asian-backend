@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   audit:
@@ -31,11 +31,25 @@ jobs:
         run: |
           node --version
           npm --version
-      - name: Install current dependencies for security audit
-        run: npm install --ignore-scripts
+      - name: Generate reproducible npm lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install exactly the locked dependency tree
+        run: npm ci --ignore-scripts
       - name: Enforce production and full dependency audits
         run: |
           npm audit --omit=dev
           npm audit
       - name: Print installed direct dependency versions
         run: npm ls --depth=0
+      - name: Commit lockfile from the integration branch push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/integration/data-bundles-price-reconciliation'
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "No package-lock.json changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "Add reproducible npm dependency lockfile"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
