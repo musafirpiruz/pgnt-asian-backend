@@ -14,6 +14,9 @@ test('bulk price refresh requires completed pinned 2,080-product report', () => 
   assert.match(source, /status !== 'completed'/);
   assert.match(source, /total_products\) !== 2080/);
   assert.match(source, /LATEST_EXPORT_SHA256/);
+  assert.match(source, /r\.completed_at/);
+  assert.match(source, /isFreshPriceRefreshRun\(runSummary\.completed_at\)/);
+  assert.match(source, /MAX_PRICE_REFRESH_RUN_AGE_MS = 24 \* 60 \* 60 \* 1000/);
 });
 
 test('one sample approval is scoped to exact country, operator, service and subservice', () => {
