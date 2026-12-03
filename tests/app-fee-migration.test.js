@@ -27,6 +27,7 @@ test('new four-country pricing seeds use EUR 0.49 without overwriting existing r
     assert.match(migrateJs, new RegExp(`\\('${country}', 49,`));
   }
   assert.match(migrateJs, /ON CONFLICT \(country\) DO NOTHING/);
+  assert.match(migrateJs, /VALUES \('AF', 49, 72\\.9927, 0\\.00, TRUE, NOW\(\)\)/);
   assert.match(migrateJs, /UPDATE pricing_settings[\s\S]*?SET bonus_percent = 0/);
 });
 
