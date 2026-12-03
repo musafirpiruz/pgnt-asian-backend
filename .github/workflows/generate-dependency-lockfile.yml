@@ -1,0 +1,44 @@
+name: Generate Reproducible Dependency Lockfile
+
+on:
+  push:
+    branches:
+      - integration/data-bundles-price-reconciliation
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out integration branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Generate npm lockfile without running package scripts
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install exactly the locked dependency tree
+        run: npm ci --ignore-scripts
+      - name: Verify production and full dependency audit
+        run: |
+          npm audit --omit=dev
+          npm audit
+      - name: Verify backend syntax
+        run: node --check server.js
+      - name: Commit only the generated lockfile
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "No package-lock.json changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "Add reproducible npm dependency lockfile"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
