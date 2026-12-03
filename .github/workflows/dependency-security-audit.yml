@@ -44,12 +44,16 @@ jobs:
       - name: Commit lockfile from the integration branch push
         if: github.event_name == 'push' && github.ref == 'refs/heads/integration/data-bundles-price-reconciliation'
         run: |
-          if git diff --quiet -- package-lock.json; then
+          if [ ! -f package-lock.json ]; then
+            echo "package-lock.json was not generated."
+            exit 1
+          fi
+          git add package-lock.json
+          if git diff --cached --quiet -- package-lock.json; then
             echo "No package-lock.json changes to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json
           git commit -m "Add reproducible npm dependency lockfile"
           git push origin "HEAD:${GITHUB_REF_NAME}"
