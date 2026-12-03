@@ -7,6 +7,8 @@ const {
   isPriceOnlyMismatch,
   classifyPriceRefreshItem,
   classifyPricingFailure,
+  isFreshPriceRefreshRun,
+  MAX_PRICE_REFRESH_RUN_AGE_MS,
 } = require('../dtone-master-price-refresh');
 
 test('parses only exact positive EUR cent amounts', () => {
@@ -95,4 +97,16 @@ test('keeps missing settings, invalid settings and database errors unverified', 
     assert.equal(result.status, 'unverified');
     assert.equal(result.message, message);
   }
+});
+
+
+test('price refresh accepts only verification runs completed within the last 24 hours', () => {
+  const now = Date.parse('2026-12-03T13:00:00.000Z');
+  assert.equal(MAX_PRICE_REFRESH_RUN_AGE_MS, 24 * 60 * 60 * 1000);
+  assert.equal(isFreshPriceRefreshRun('2026-12-03T12:00:00.000Z', now), true);
+  assert.equal(isFreshPriceRefreshRun('2026-12-02T13:00:00.000Z', now), true);
+  assert.equal(isFreshPriceRefreshRun('2026-12-02T12:59:59.999Z', now), false);
+  assert.equal(isFreshPriceRefreshRun('2026-12-03T13:00:00.001Z', now), false);
+  assert.equal(isFreshPriceRefreshRun('not-a-date', now), false);
+  assert.equal(isFreshPriceRefreshRun(null, now), false);
 });
