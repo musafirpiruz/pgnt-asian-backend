@@ -15,10 +15,10 @@ const feeMigration = fs.readFileSync(
 
 test('fresh database pricing defaults use the EUR 0.49 PGNT app fee', () => {
   assert.match(databaseSql, /fee_eur_cents INTEGER NOT NULL DEFAULT 49/);
-  assert.match(databaseSql, /\('AF', 49, 72\.9927, 2\.00, TRUE\)/);
-  assert.match(databaseSql, /\('PK', 49, NULL, 2\.00, TRUE\)/);
-  assert.match(databaseSql, /\('IN', 49, NULL, 2\.00, TRUE\)/);
-  assert.match(databaseSql, /\('BD', 49, NULL, 2\.00, TRUE\)/);
+  assert.match(databaseSql, /\('AF', 49, 72\.9927, 0\.00, TRUE\)/);
+  assert.match(databaseSql, /\('PK', 49, NULL, 0\.00, TRUE\)/);
+  assert.match(databaseSql, /\('IN', 49, NULL, 0\.00, TRUE\)/);
+  assert.match(databaseSql, /\('BD', 49, NULL, 0\.00, TRUE\)/);
   assert.match(databaseSql, /COALESCE\(fee_eur_cents, 49\)/);
 });
 
@@ -27,6 +27,7 @@ test('new four-country pricing seeds use EUR 0.49 without overwriting existing r
     assert.match(migrateJs, new RegExp(`\\('${country}', 49,`));
   }
   assert.match(migrateJs, /ON CONFLICT \(country\) DO NOTHING/);
+  assert.match(migrateJs, /UPDATE pricing_settings\\s+SET bonus_percent = 0/);
 });
 
 test('legacy fee normalization is explicitly opt-in and limited to known legacy values', () => {
