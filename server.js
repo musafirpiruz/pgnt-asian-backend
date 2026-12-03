@@ -63,6 +63,13 @@ const DTONE_API_BASE_URL = configuredDtOneBaseUrl
   .replace(/^https:\/\/preprod-api\.dtone\.com$/i, 'https://preprod-dvs-api.dtone.com')
   .replace(/\/v1$/i, '');
 
+// Serialize the two bulk catalog-verification paths and keep their combined
+// provider request rate conservative. The master workbook worker uses this
+// same PostgreSQL advisory lock ID.
+const DTONE_BULK_RATE_LOCK_ID = 71230941;
+const DTONE_BULK_REQUEST_INTERVAL_MS = 1000;
+const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
 // Keep catalog verification requests bounded and configurable for isolated tests.
 // Clamp the value to avoid accidental zero-length or excessively long provider waits.
 const configuredCatalogVerificationTimeoutMs = Number.parseInt(
@@ -5287,7 +5294,32 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
   }
   const confirmImport = req.body?.confirmImport === true;
 
+  let bulkRateLockClient = null;
+  let bulkRateLockAcquired = false;
+  let lastDtOneRequestAt = 0;
+  async function waitForDtOneRequestSlot() {
+    if (lastDtOneRequestAt > 0) {
+      const elapsed = Date.now() - lastDtOneRequestAt;
+      if (elapsed < DTONE_BULK_REQUEST_INTERVAL_MS) {
+        await delay(DTONE_BULK_REQUEST_INTERVAL_MS - elapsed);
+      }
+    }
+    lastDtOneRequestAt = Date.now();
+  }
+
   try {
+    bulkRateLockClient = await pool.connect();
+    const bulkLock = await bulkRateLockClient.query(
+      'SELECT pg_try_advisory_lock($1) AS locked', [DTONE_BULK_RATE_LOCK_ID]
+    );
+    bulkRateLockAcquired = bulkLock.rows[0]?.locked === true;
+    if (!bulkRateLockAcquired) {
+      return res.status(409).json({
+        verified: false, complete: false,
+        error: 'Another DT One bulk catalog verification is running. Wait for it to finish before starting this country preview.',
+      });
+    }
+
     const providerById = new Map();
     let pagesChecked = 0;
     let providerProductsSeen = 0;
@@ -5301,6 +5333,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       url.searchParams.set('service_id', '1');
       url.searchParams.set('per_page', String(pageSize));
       url.searchParams.set('page', String(page));
+      await waitForDtOneRequestSlot();
       const response = await fetch(url, {
         method: 'GET',
         headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
@@ -5355,6 +5388,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
     for (let index = 0; index < providerList.length; index += 1) {
       const listedProduct = providerList[index];
       try {
+        await waitForDtOneRequestSlot();
         const detailResponse = await fetch(`${DTONE_API_BASE_URL}/v1/products/${listedProduct.id}`, {
           method: 'GET',
           headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
@@ -5697,6 +5731,13 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
   } catch (error) {
     console.error('DT One automatic country catalog sync failed:', error.message);
     return res.status(500).json({ verified: false, error: 'Could not complete automatic country catalog discovery. No partial import was committed.' });
+  } finally {
+    if (bulkRateLockClient) {
+      if (bulkRateLockAcquired) {
+        try { await bulkRateLockClient.query('SELECT pg_advisory_unlock($1)', [DTONE_BULK_RATE_LOCK_ID]); } catch (_) {}
+      }
+      bulkRateLockClient.release();
+    }
   }
 });
 
