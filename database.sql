@@ -557,10 +557,10 @@ ON support_tickets (created_at DESC);
 INSERT INTO pricing_settings
   (country, fee_eur_cents, afn_per_eur, bonus_percent, active)
 VALUES
-  ('AF', 49, 72.9927, 2.00, TRUE),
-  ('PK', 49, NULL, 2.00, TRUE),
-  ('IN', 49, NULL, 2.00, TRUE),
-  ('BD', 49, NULL, 2.00, TRUE)
+  ('AF', 49, 72.9927, 0.00, TRUE),
+  ('PK', 49, NULL, 0.00, TRUE),
+  ('IN', 49, NULL, 0.00, TRUE),
+  ('BD', 49, NULL, 0.00, TRUE)
 ON CONFLICT (country) DO NOTHING;
 
 
