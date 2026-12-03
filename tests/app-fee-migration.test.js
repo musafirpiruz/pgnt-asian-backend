@@ -27,7 +27,7 @@ test('new four-country pricing seeds use EUR 0.49 without overwriting existing r
     assert.match(migrateJs, new RegExp(`\\('${country}', 49,`));
   }
   assert.match(migrateJs, /ON CONFLICT \(country\) DO NOTHING/);
-  assert.match(migrateJs, /UPDATE pricing_settings\\s+SET bonus_percent = 0/);
+  assert.match(migrateJs, /UPDATE pricing_settings[\s\S]*?SET bonus_percent = 0/);
 });
 
 test('legacy fee normalization is explicitly opt-in and limited to known legacy values', () => {
