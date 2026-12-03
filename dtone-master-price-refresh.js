@@ -4,6 +4,13 @@ const { LATEST_EXPORT_SHA256 } = require('./dtone-master-workbook-parser');
 const { SOURCE_SHA256: CSV_SOURCE_SHA256 } = require('./dtone-master-csv-parser');
 
 const PRICE_ONLY_DIFFERENCES = new Set(['retailPriceEur', 'wholesalePriceEur']);
+const MAX_PRICE_REFRESH_RUN_AGE_MS = 24 * 60 * 60 * 1000;
+
+function isFreshPriceRefreshRun(completedAt, now = Date.now()) {
+  const completedAtMs = completedAt == null ? NaN : new Date(completedAt).getTime();
+  return Number.isFinite(completedAtMs) && Number.isFinite(now) &&
+    completedAtMs <= now && now - completedAtMs <= MAX_PRICE_REFRESH_RUN_AGE_MS;
+}
 const COUNTRY_CURRENCY = Object.freeze({ AF: 'AFN', PK: 'PKR', IN: 'INR', BD: 'BDT' });
 const OPERATOR_ALIASES = Object.freeze({
   AF: Object.freeze({ 'ATOMA AFGHANISTAN': 'ATOMA' }),
@@ -108,7 +115,7 @@ function registerDtOneMasterPriceRefreshRoutes({
 
   async function loadPlan(runId, client) {
     const run = await client.query(
-      `SELECT r.id, r.status, r.source_sha256, r.api_origin, r.total_products,
+      `SELECT r.id, r.status, r.source_sha256, r.api_origin, r.total_products, r.completed_at,
               COUNT(i.product_id) FILTER (WHERE i.status IN ('matched','mismatch','missing_at_provider')) AS verified_item_count,
               COUNT(i.product_id) FILTER (WHERE i.status = 'lookup_error') AS lookup_error_count,
               COUNT(i.product_id) FILTER (WHERE i.status = 'pending') AS pending_item_count,
@@ -121,7 +128,7 @@ function registerDtOneMasterPriceRefreshRoutes({
     );
     if (!run.rowCount) return null;
     const runSummary = run.rows[0];
-    if (runSummary.status !== 'completed' || Number(runSummary.total_products) !== 2080 ||
+    if (runSummary.status !== 'completed' || !isFreshPriceRefreshRun(runSummary.completed_at) || Number(runSummary.total_products) !== 2080 ||
         Number(runSummary.verified_item_count) !== 2080 ||
         Number(runSummary.lookup_error_count) !== 0 ||
         Number(runSummary.pending_item_count) !== 0 ||
@@ -290,7 +297,7 @@ function registerDtOneMasterPriceRefreshRoutes({
     try {
       const plan = await loadPlan(req.params.runId, client);
       if (!plan) return res.status(404).json({ error: 'Reconciliation run not found.' });
-      if (plan.invalidRun) return res.status(409).json({ error: 'Only a completed 2,080-product DT One verification run can be used.' });
+      if (plan.invalidRun) return res.status(409).json({ error: 'Only a fully verified 2,080-product DT One run completed within the last 24 hours can be used for price refresh.' });
       return res.json(await buildPreview(plan, client));
     } catch (error) {
       console.error('DT One price refresh preview failed:', error.message);
@@ -321,7 +328,7 @@ function registerDtOneMasterPriceRefreshRoutes({
       }
       if (plan.invalidRun) {
         await client.query('ROLLBACK');
-        return res.status(409).json({ error: 'Only a completed 2,080-product DT One verification run can be used.' });
+        return res.status(409).json({ error: 'Only a fully verified 2,080-product DT One run completed within the last 24 hours can be used for price refresh.' });
       }
       const preview = await buildPreview(plan, client);
       const sample = preview.candidates.find((item) =>
@@ -432,5 +439,7 @@ module.exports = {
   isPriceOnlyMismatch,
   classifyPriceRefreshItem,
   classifyPricingFailure,
+  isFreshPriceRefreshRun,
+  MAX_PRICE_REFRESH_RUN_AGE_MS,
   registerDtOneMasterPriceRefreshRoutes,
 };
