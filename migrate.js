@@ -197,7 +197,7 @@ async function runMigration() {
       await client.query(`
         INSERT INTO pricing_settings
           (country, fee_eur_cents, afn_per_eur, bonus_percent, active, updated_at)
-        VALUES ('AF', 49, 72.9927, 2.00, TRUE, NOW())
+        VALUES ('AF', 49, 72.9927, 0.00, TRUE, NOW())
         ON CONFLICT (country) DO UPDATE SET
           fee_eur_cents = 49,
           afn_per_eur = 72.9927,
