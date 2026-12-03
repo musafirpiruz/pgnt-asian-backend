@@ -2,9 +2,16 @@ name: Dependency Security Audit
 
 on:
   push:
-    branches: [main, integration/four-country-fx-dtone-reconciliation, integration/dtone-master-reconciliation-pr255]
+    branches:
+      - main
+      - integration/four-country-fx-dtone-reconciliation
+      - integration/dtone-master-reconciliation-pr255
+      - integration/data-bundles-price-reconciliation
   pull_request:
-    branches: [main, feature/local-currency-minimum-amount]
+    branches:
+      - main
+      - feature/local-currency-minimum-amount
+      - feat/mobile-data-internet-bundles
   workflow_dispatch:
 
 permissions:
@@ -24,8 +31,8 @@ jobs:
         run: |
           node --version
           npm --version
-      - name: Install current dependencies for security audit
-        run: npm install --ignore-scripts
+      - name: Install exactly the locked dependency tree
+        run: npm ci --ignore-scripts
       - name: Enforce production and full dependency audits
         run: |
           npm audit --omit=dev
