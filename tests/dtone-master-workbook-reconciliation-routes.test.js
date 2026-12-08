@@ -64,8 +64,12 @@ test('uses explicit DT One ISO alpha-3 mappings for all four workbook countries'
   assert.match(source, /DTONE_COUNTRY_CODE_MAP/);
 });
 
-test('does not poll or start the background worker without explicit DT One configuration', () => {
-  assert.match(source, /if \(!pool \|\| !dtoneApiBaseUrlExplicit \|\| !apiOrigin \|\| workerPromise\) return/);
+test('does not start the background worker without explicit approved DT One configuration', () => {
+  assert.match(source, /!pool \? 'DATABASE_NOT_CONFIGURED'/);
+  assert.match(source, /!dtoneApiBaseUrlExplicit \? 'EXPLICIT_DTONE_BASE_URL_MISSING'/);
+  assert.match(source, /!apiOrigin \? 'DTONE_BASE_URL_NOT_APPROVED'/);
+  assert.match(source, /workerPromise \? 'WORKER_ALREADY_RUNNING'/);
+  assert.match(source, /if \(blockedReason\) return/);
 });
 
 test('provider verification uses GET product-detail requests with a global rate lock', () => {
