@@ -111,7 +111,15 @@ function registerDtOneMasterWorkbookRoutes({
 
   let workerPromise = null;
   function startWorker() {
-    if (!pool || !dtoneApiBaseUrlExplicit || !apiOrigin || workerPromise) return;
+    const blockedReason = !pool ? 'DATABASE_NOT_CONFIGURED'
+      : !dtoneApiBaseUrlExplicit ? 'EXPLICIT_DTONE_BASE_URL_MISSING'
+        : !apiOrigin ? 'DTONE_BASE_URL_NOT_APPROVED'
+          : workerPromise ? 'WORKER_ALREADY_RUNNING' : null;
+    if (blockedReason) {
+      console.info('DT One reconciliation worker start skipped.', { reason: blockedReason });
+      return;
+    }
+    console.info('DT One reconciliation worker starting.');
     workerPromise = runWorker()
       .catch((error) => {
         console.error('DT One master reconciliation worker stopped:', {
@@ -139,7 +147,11 @@ function registerDtOneMasterWorkbookRoutes({
         [RATE_LOCK_ID]
       );
       locked = lockResult.rows[0]?.locked === true;
-      if (!locked) return;
+      if (!locked) {
+        console.info('DT One reconciliation worker waiting: global provider rate lock is held by another process.');
+        return;
+      }
+      console.info('DT One reconciliation worker acquired global provider rate lock.');
 
       await pool.query(
         "UPDATE dtone_master_reconciliation_items SET status = 'pending', " +
@@ -518,6 +530,12 @@ function registerDtOneMasterWorkbookRoutes({
 
   // All new runs require an admin upload and explicit read-only confirmation.
   // On restart, only previously authorized queued/running staging runs resume.
+  // Log configuration as booleans only; never expose provider URLs or credentials.
+  console.info('DT One reconciliation worker registered.', {
+    databaseConfigured: Boolean(pool),
+    explicitBaseUrlConfigured: Boolean(dtoneApiBaseUrlExplicit),
+    approvedApiOrigin: Boolean(apiOrigin),
+  });
   setTimeout(startWorker, 2000).unref?.();
 }
 
