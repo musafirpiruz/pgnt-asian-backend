@@ -69,7 +69,7 @@ test('does not start the background worker without explicit approved DT One conf
   assert.match(source, /!dtoneApiBaseUrlExplicit \? 'EXPLICIT_DTONE_BASE_URL_MISSING'/);
   assert.match(source, /!apiOrigin \? 'DTONE_BASE_URL_NOT_APPROVED'/);
   assert.match(source, /workerPromise \? 'WORKER_ALREADY_RUNNING'/);
-  assert.match(source, /if \(blockedReason\) return/);
+  assert.match(source, /if \(blockedReason\) \{/);
 });
 
 test('provider verification uses GET product-detail requests with a global rate lock', () => {
