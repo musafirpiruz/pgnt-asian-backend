@@ -21,6 +21,8 @@ jobs:
         run: npm install --package-lock-only --ignore-scripts
       - name: Install exact trial lockfile
         run: npm ci --ignore-scripts
+      - name: Show selected dependency tree
+        run: npm ls exceljs archiver unzipper readdir-glob minimatch
       - name: Audit production dependencies
         run: npm audit --omit=dev
       - name: Audit all dependencies
