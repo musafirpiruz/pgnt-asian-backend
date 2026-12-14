@@ -1,0 +1,29 @@
+name: Dependency Security Trial
+
+on:
+  push:
+    branches:
+      - security/exceljs-archiver-unzipper-trial
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-trial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - name: Regenerate lockfile in isolated trial
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install exact trial lockfile
+        run: npm ci --ignore-scripts
+      - name: Audit production dependencies
+        run: npm audit --omit=dev
+      - name: Audit all dependencies
+        run: npm audit
+      - name: Run backend and workbook tests
+        run: npm test
