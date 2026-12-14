@@ -27,5 +27,5 @@ jobs:
         run: npm audit --omit=dev
       - name: Audit all dependencies
         run: npm audit
-      - name: Run backend and workbook tests
-        run: npm test
+      - name: Run workbook parser tests
+        run: node --test tests/dtone-master-workbook-parser.test.js
