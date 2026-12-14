@@ -11,6 +11,23 @@ permissions:
 jobs:
   dependency-trial:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pgnt_test
+          POSTGRES_PASSWORD: pgnt_test_only
+          POSTGRES_DB: pgnt_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pgnt_test -d pgnt_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://pgnt_test:pgnt_test_only@localhost:5432/pgnt_test
+      PGSSLMODE: disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,5 +44,5 @@ jobs:
         run: npm audit --omit=dev
       - name: Audit all dependencies
         run: npm audit
-      - name: Run workbook parser tests
-        run: node --test tests/dtone-master-workbook-parser.test.js
+      - name: Run complete backend and PostgreSQL integration suite
+        run: npm test
