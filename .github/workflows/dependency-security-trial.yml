@@ -27,6 +27,7 @@ jobs:
           --health-retries 5
     env:
       DATABASE_URL: postgres://pgnt_test:pgnt_test_only@localhost:5432/pgnt_test
+      NODE_ENV: test
       PGSSLMODE: disable
     steps:
       - uses: actions/checkout@v4
@@ -44,5 +45,27 @@ jobs:
         run: npm audit --omit=dev
       - name: Audit all dependencies
         run: npm audit
+      - name: Apply migrations to isolated PostgreSQL test database
+        run: node migrate.js
+      - name: Verify safe payment currency defaults in PostgreSQL
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/payment-currency-settings.integration.sql
+      - name: Prepare legacy refunds table without migration 013 uniqueness
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/refund-migration-013-prepare.sql
+      - name: Upgrade legacy refunds table with migration 013
+        run: node migrate.js
+      - name: Verify migration 013 restores refund uniqueness
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/refund-migration-013-verify.sql
+      - name: Verify referral reservation constraints and idempotency in PostgreSQL
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/referral-migration.integration.sql
+      - name: Reconstruct pre-009 schema with an existing ledger row
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/referral-migration-upgrade-prepare.sql
+      - name: Upgrade existing database to migration 009
+        run: node migrate.js
+      - name: Verify migration 009 preserves existing ledger rows
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/referral-migration-upgrade-verify.sql
+      - name: Diagnose both country registry migration orders in isolated PostgreSQL schemas
+        run: node --test tests/country-registry-migration-order.integration.test.js
+      - name: Reconcile country registry schemas in isolated PostgreSQL schemas
+        run: node --test tests/canonical-country-registry-reconciliation.integration.test.js
       - name: Run complete backend and PostgreSQL integration suite
         run: npm test
