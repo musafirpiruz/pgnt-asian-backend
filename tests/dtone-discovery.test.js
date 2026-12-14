@@ -82,6 +82,19 @@ test('product discovery explicitly flags a partial result when the page safety l
 });
 
 
+
+test('automatic country catalog sync serializes bulk verification and throttles discovery plus detail requests', () => {
+  const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
+  const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
+  const route = server.slice(start, end);
+  assert.match(server, /DTONE_BULK_RATE_LOCK_ID = 71230941/);
+  assert.match(server, /DTONE_BULK_REQUEST_INTERVAL_MS = 1000/);
+  assert.match(route, /pg_try_advisory_lock\(\$1\)/);
+  assert.match(route, /pg_advisory_unlock\(\$1\)/);
+  assert.equal((route.match(/await waitForDtOneRequestSlot\(\);/g) || []).length, 2);
+  assert.match(route, /Another DT One bulk catalog verification is running/);
+});
+
 test('automatic country catalog discovery supports only the four configured countries', () => {
   const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
   const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
@@ -131,13 +144,22 @@ test('admin DT One page exposes the automatic country catalog preview and confir
 });
 
 
-test('automatic country catalog sync verifies full DT One product details before pricing or import', () => {
+test('automatic country catalog preview reports individual DT One detail failures without hiding verified products', () => {
   const start = server.indexOf("app.post('/api/admin/dtone/catalog/sync-country', requireAdmin");
   const end = server.indexOf("// Read-only product discovery in the configured DT One environment.", start);
   const route = server.slice(start, end);
   assert.match(route, /\/v1\/products\/\$\{listedProduct\.id\}/);
   assert.match(route, /detailProductsVerified: detailedProducts\.length/);
-  assert.match(route, /Could not verify full DT One product details/);
+  assert.match(route, /detailLookupFailureCount: detailLookupFailures\.length/);
+  assert.match(route, /detailLookupFailures/);
+  assert.match(route, /detailLookupPendingCount/);
+  assert.match(route, /rateLimitDetails/);
+  assert.match(route, /detailResponse\.status === 429/);
+  assert.match(route, /dtone_rate_limited/);
+  assert.match(route, /break;/);
+  assert.match(route, /complete: detailLookupFailures\.length === 0 && detailLookupPendingCount === 0/);
+  assert.match(route, /if \(detailLookupFailures\.length > 0\)/);
+  assert.match(route, /no catalog rows were changed/);
 });
 
 test('automatic catalog admin confirmation keeps the admin key available for the second step', () => {

@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - integration/four-country-fx-dtone-reconciliation
+      - integration/data-bundles-price-reconciliation
 
 jobs:
   test:
@@ -33,9 +34,9 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Install dependencies
-        run: npm install --ignore-scripts
+          node-version: '26'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
       - name: Apply migrations to isolated PostgreSQL test database
         run: node migrate.js
       - name: Verify safe payment currency defaults in PostgreSQL

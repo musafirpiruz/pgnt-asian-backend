@@ -6,6 +6,15 @@ on:
       - "server.js"
       - "migrate.js"
       - "package.json"
+      - "package-lock.json"
+      - "database.sql"
+      - "dtone-master-price-refresh.js"
+      - "dtone-master-workbook-reconciliation-routes.js"
+      - "tests/dtone-master-price-refresh.test.js"
+      - "tests/dtone-master-price-refresh-routes.test.js"
+      - "tests/dtone-discovery.test.js"
+      - "tests/app-fee-migration.test.js"
+      - "tests/dependency-lockfile.test.js"
       - "firebase-auth.js"
       - "firebase-admin-adapter.js"
       - "tests/firebase-admin-adapter.test.js"
@@ -23,6 +32,7 @@ on:
       - main
       - "fix/schema-server-compatibility"
       - "integration/four-country-fx-dtone-reconciliation"
+      - "integration/data-bundles-price-reconciliation"
     paths:
       - "server.js"
       - "migrate.js"
@@ -49,7 +59,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "26"
       - name: Check JavaScript syntax
         run: |
           node --check server.js

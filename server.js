@@ -19,6 +19,7 @@ const { parseRangedProductCapability, isValidRangedDestinationAmount } = require
 const { evaluateDtOneCatalogMatch, normalizeCatalogOperatorName } = require('./catalog-auto-verification');
 const { isValidDestinationAmount } = require('./destination-amount-policy');
 const { classifyDtOneMobileProduct } = require('./dtone-mobile-product');
+const { registerDtOneMasterPriceRefreshRoutes } = require('./dtone-master-price-refresh');
 const { calculateFinalPrice } = require('./pricing-calculator');
 
 const app = express();
@@ -61,6 +62,13 @@ const configuredDtOneBaseUrl = (
 const DTONE_API_BASE_URL = configuredDtOneBaseUrl
   .replace(/^https:\/\/preprod-api\.dtone\.com$/i, 'https://preprod-dvs-api.dtone.com')
   .replace(/\/v1$/i, '');
+
+// Serialize the two bulk catalog-verification paths and keep their combined
+// provider request rate conservative. The master workbook worker uses this
+// same PostgreSQL advisory lock ID.
+const DTONE_BULK_RATE_LOCK_ID = 71230941;
+const DTONE_BULK_REQUEST_INTERVAL_MS = 1000;
+const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 // Keep catalog verification requests bounded and configurable for isolated tests.
 // Clamp the value to avoid accidental zero-length or excessively long provider waits.
@@ -813,8 +821,9 @@ async function getProduct(client, productId, requestedCountry = null, operator =
   };
 }
 
-// Optional operator-specific surcharge is kept separate from the country fee.
-// The shared pricing calculator grosses up the total fee with Stripe costs.
+// Optional operator-specific surcharge is kept separate from the €0.49 country app fee.
+// The retail-based pricing calculator checks that both fees and Stripe costs fit
+// inside the DT One Retail-to-Wholesale margin; it never increases the customer charge.
 async function resolveProductPricing(client, country, operator, product, pricing) {
   const name = String(operator || product?.name || '').trim();
   if (!name) return pricing;
@@ -835,8 +844,9 @@ async function resolveProductPricing(client, country, operator, product, pricing
     operatorFeeCents: operatorSurchargeCents, operatorFeePercent: percent, operatorPricingApplied: true };
 }
 
-// Customer charge is calculated from DT One Wholesale + PGNT fee + Stripe fee.
-// DT One Retail remains a reference/validation value, not the customer charge.
+// Customer charge is the verified DT One Retail price.
+// Wholesale, Stripe costs, the PGNT app fee, and any operator surcharge must fit
+// within the Retail-to-Wholesale margin; an insufficient margin blocks checkout.
 // Get a quote using server-side product and pricing data.
 // Never accept the final price from the mobile app.
 async function getProductQuote(productId, country) {
@@ -3248,6 +3258,16 @@ require('./dtone-master-workbook-reconciliation-routes').registerDtOneMasterWork
   getDtOneAuthHeader,
 });
 
+registerDtOneMasterPriceRefreshRoutes({
+  app,
+  express,
+  pool,
+  requireAdmin,
+  getPricingSettings,
+  resolveProductPricing,
+  calculateFinalPrice,
+});
+
 // Firebase Admin verifies ID tokens only. SMS delivery remains client-side
 // through Firebase Authentication and the send/verify backend routes stay disabled.
 const { createFirebaseAuthMiddleware } = require('./firebase-auth');
@@ -5274,7 +5294,32 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
   }
   const confirmImport = req.body?.confirmImport === true;
 
+  let bulkRateLockClient = null;
+  let bulkRateLockAcquired = false;
+  let lastDtOneRequestAt = 0;
+  async function waitForDtOneRequestSlot() {
+    if (lastDtOneRequestAt > 0) {
+      const elapsed = Date.now() - lastDtOneRequestAt;
+      if (elapsed < DTONE_BULK_REQUEST_INTERVAL_MS) {
+        await delay(DTONE_BULK_REQUEST_INTERVAL_MS - elapsed);
+      }
+    }
+    lastDtOneRequestAt = Date.now();
+  }
+
   try {
+    bulkRateLockClient = await pool.connect();
+    const bulkLock = await bulkRateLockClient.query(
+      'SELECT pg_try_advisory_lock($1) AS locked', [DTONE_BULK_RATE_LOCK_ID]
+    );
+    bulkRateLockAcquired = bulkLock.rows[0]?.locked === true;
+    if (!bulkRateLockAcquired) {
+      return res.status(409).json({
+        verified: false, complete: false,
+        error: 'Another DT One bulk catalog verification is running. Wait for it to finish before starting this country preview.',
+      });
+    }
+
     const providerById = new Map();
     let pagesChecked = 0;
     let providerProductsSeen = 0;
@@ -5288,6 +5333,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       url.searchParams.set('service_id', '1');
       url.searchParams.set('per_page', String(pageSize));
       url.searchParams.set('page', String(page));
+      await waitForDtOneRequestSlot();
       const response = await fetch(url, {
         method: 'GET',
         headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
@@ -5333,12 +5379,16 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
     }
 
     const detailedProducts = [];
+    const detailLookupFailures = [];
+    let detailLookupPendingCount = 0;
+    let rateLimitDetails = null;
     const providerList = [...providerById.values()];
-    // Product-list responses can omit authoritative EUR price fields. Verify each
-    // candidate against its DT One detail endpoint before using it for pricing/import.
-    for (let offset = 0; offset < providerList.length; offset += 5) {
-      const batch = providerList.slice(offset, offset + 5);
-      const verifiedBatch = await Promise.all(batch.map(async (listedProduct) => {
+    // DT One applies an account-level RPS limit. Fetch sequentially and stop
+    // immediately on 429 rather than continuing to send requests that will fail.
+    for (let index = 0; index < providerList.length; index += 1) {
+      const listedProduct = providerList[index];
+      try {
+        await waitForDtOneRequestSlot();
         const detailResponse = await fetch(`${DTONE_API_BASE_URL}/v1/products/${listedProduct.id}`, {
           method: 'GET',
           headers: { Authorization: getDtOneAuthHeader(), Accept: 'application/json' },
@@ -5347,12 +5397,38 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         const detailText = await detailResponse.text();
         let detail = null;
         try { detail = detailText ? JSON.parse(detailText) : null; } catch (_) {}
-        if (!detailResponse.ok || !detail || String(detail.id) !== String(listedProduct.id)) {
-          throw new Error(`Could not verify full DT One product details for product ${listedProduct.id}; no catalog rows were changed.`);
+        if (detailResponse.status === 429) {
+          const retryAfter = detailResponse.headers.get('retry-after');
+          rateLimitDetails = {
+            providerStatus: 429,
+            retryAfter,
+            limit: detailResponse.headers.get('x-ratelimit-limit'),
+            remaining: detailResponse.headers.get('x-ratelimit-remaining'),
+            reset: detailResponse.headers.get('x-ratelimit-reset'),
+          };
+          detailLookupFailures.push({
+            productId: String(listedProduct.id),
+            providerStatus: 429,
+            reason: 'dtone_rate_limited',
+          });
+          detailLookupPendingCount = providerList.length - index - 1;
+          break;
         }
-        return detail;
-      }));
-      detailedProducts.push(...verifiedBatch);
+        if (!detailResponse.ok || !detail || String(detail.id) !== String(listedProduct.id)) {
+          detailLookupFailures.push({
+            productId: String(listedProduct.id),
+            providerStatus: detailResponse.status,
+            reason: !detailResponse.ok ? 'detail_endpoint_http_error' : 'detail_identity_or_json_mismatch',
+          });
+          continue;
+        }
+        detailedProducts.push(detail);
+      } catch (detailError) {
+        detailLookupFailures.push({
+          productId: String(listedProduct.id),
+          reason: detailError.name === 'TimeoutError' ? 'detail_endpoint_timeout' : 'detail_endpoint_request_failed',
+        });
+      }
     }
 
     const candidates = [];
@@ -5528,7 +5604,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
           productPricePreviews,
           eligibleCount: productPricePreviews.filter(product => product.eligibleForCheckout).length,
           blockedCount: productPricePreviews.filter(product => product.eligibleForCheckout === false).length,
-          note: 'Customer price covers DT One Wholesale, the fixed PGNT app fee, any configured operator surcharge, and estimated Stripe fees. DT One Retail is a reference value. Preview only; blocked products cannot be checked out.',
+          note: 'Customer charge is the verified DT One Retail price. DT One Wholesale, the fixed PGNT app fee, any configured operator surcharge, and estimated Stripe fees must fit within the Retail-to-Wholesale margin. Preview only; blocked products cannot be checked out.',
         };
       } catch (_) {
         pricingPreview = {
@@ -5539,7 +5615,7 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
 
       const summary = {
         verified: true,
-        complete: true,
+        complete: detailLookupFailures.length === 0 && detailLookupPendingCount === 0,
         environment: /preprod/i.test(DTONE_API_BASE_URL) ? 'pre-production' : 'configured',
         countryIsoCode,
         country,
@@ -5548,6 +5624,10 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
         providerProductsSeen,
         uniqueProviderProducts: providerById.size,
         detailProductsVerified: detailedProducts.length,
+        detailLookupFailureCount: detailLookupFailures.length,
+        detailLookupPendingCount,
+        detailLookupFailures,
+        rateLimitDetails,
         validProducts: candidates.length,
         newProducts: toInsert.length,
         metadataUpdateCount: metadataUpdates.length,
@@ -5568,6 +5648,10 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
       };
 
       if (!confirmImport) return res.json(summary);
+      if (detailLookupFailures.length > 0) {
+        return res.status(409).json({ ...summary, imported: false,
+          error: 'Some DT One product detail records could not be verified. Review the listed product IDs and retry preview; no catalog rows were changed.' });
+      }
 
       await client.query('BEGIN');
       const imported = [];
@@ -5647,6 +5731,13 @@ app.post('/api/admin/dtone/catalog/sync-country', requireAdmin, async (req, res)
   } catch (error) {
     console.error('DT One automatic country catalog sync failed:', error.message);
     return res.status(500).json({ verified: false, error: 'Could not complete automatic country catalog discovery. No partial import was committed.' });
+  } finally {
+    if (bulkRateLockClient) {
+      if (bulkRateLockAcquired) {
+        try { await bulkRateLockClient.query('SELECT pg_advisory_unlock($1)', [DTONE_BULK_RATE_LOCK_ID]); } catch (_) {}
+      }
+      bulkRateLockClient.release();
+    }
   }
 });
 
@@ -6382,8 +6473,8 @@ app.get('/api/admin/catalog/:productId/pricing', requireAdmin, async (req, res) 
           estimatedStripeFeeEur: Number((preview.estimatedStripeFeeCents / 100).toFixed(2)),
           remainingProjectMarginEur: Number((preview.remainingProjectMarginCents / 100).toFixed(2)),
           eligibleForCheckout: true,
-          pricingBasis: 'DT_ONE_WHOLESALE_PLUS_PGNT_FEE_PLUS_STRIPE',
-          note: 'Customer charge covers verified DT One Wholesale, configured PGNT/operator fees, and estimated Stripe fees. DT One Retail is shown as a reference only. Preview only; no payment is performed.',
+          pricingBasis: 'DT_ONE_RETAIL_MINUS_WHOLESALE_AND_FEES',
+          note: 'Customer charge is the verified DT One Retail price. Wholesale, configured PGNT/operator fees, and estimated Stripe fees must fit within the Retail-to-Wholesale margin. Preview only; no payment is performed.',
         };
       } catch (previewError) {
         customerPricePreview = {

@@ -83,7 +83,8 @@ test('catalog price discrepancy is explicitly reported and cannot be mistaken fo
   assert.match(route, /catalogRetailPriceEur/);
   assert.match(route, /calculatedPriceMinusCatalogRetailEur/);
   assert.match(route, /catalogRetailPriceMatchesCalculatedPrice/);
-  assert.match(route, /Customer charge covers verified DT One Wholesale, configured PGNT\/operator fees, and estimated Stripe fees/);
+  assert.match(route, /Customer charge is the verified DT One Retail price/);
+  assert.match(route, /must fit within the Retail-to-Wholesale margin/);
   assert.match(route, /remainingProjectMarginEur/);
 });
 

@@ -23,10 +23,12 @@ test('all reconciliation endpoints require the existing admin authentication mid
   assert.match(source, /\/api\/admin\/dtone\/master-reconciliation\/runs/);
 });
 
-test('workbook upload requires an explicit read-only confirmation and strict XLSX parser', () => {
-  assert.match(source, /express\.raw\(\{ type: XLSX_MIME, limit: '2mb' \}\)/);
+test('workbook and pinned CSV uploads require explicit read-only confirmation and strict parsers', () => {
+  assert.match(source, /express\.raw\(\{ type: \[XLSX_MIME, CSV_MIME, 'application\/csv'\], limit: '10mb' \}\)/);
   assert.match(source, /x-read-only-confirmation/);
   assert.match(source, /parseOfficialMasterWorkbook/);
+  assert.match(source, /parseOfficialMasterCsv/);
+  assert.match(source, /contentType === CSV_MIME/);
 });
 
 test('refuses the implicit pre-production fallback and records the explicit DT One API origin', () => {
@@ -62,8 +64,12 @@ test('uses explicit DT One ISO alpha-3 mappings for all four workbook countries'
   assert.match(source, /DTONE_COUNTRY_CODE_MAP/);
 });
 
-test('does not poll or start the background worker without explicit DT One configuration', () => {
-  assert.match(source, /if \(!pool \|\| !dtoneApiBaseUrlExplicit \|\| !apiOrigin \|\| workerPromise\) return/);
+test('does not start the background worker without explicit approved DT One configuration', () => {
+  assert.match(source, /!pool \? 'DATABASE_NOT_CONFIGURED'/);
+  assert.match(source, /!dtoneApiBaseUrlExplicit \? 'EXPLICIT_DTONE_BASE_URL_MISSING'/);
+  assert.match(source, /!apiOrigin \? 'DTONE_BASE_URL_NOT_APPROVED'/);
+  assert.match(source, /workerPromise \? 'WORKER_ALREADY_RUNNING'/);
+  assert.match(source, /if \(blockedReason\) \{/);
 });
 
 test('provider verification uses GET product-detail requests with a global rate lock', () => {

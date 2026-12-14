@@ -3,10 +3,12 @@
 const crypto = require('node:crypto');
 const pathModule = require('node:path');
 const { parseOfficialMasterWorkbook } = require('./dtone-master-workbook-parser');
+const { parseOfficialMasterCsv } = require('./dtone-master-csv-parser');
 const { normalizeDtOneProductDetail } = require('./dtone-product-detail-adapter');
 const { compareWorkbookProduct } = require('./dtone-master-catalog-reconciliation');
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const CSV_MIME = 'text/csv';
 const RATE_LOCK_ID = 71230941;
 const COUNTRY_CODES = Object.freeze(['AF', 'PK', 'IN', 'BD']);
 // DT One DVS uses ISO 3166-1 alpha-3 country codes in its discovery/detail API.
@@ -109,7 +111,15 @@ function registerDtOneMasterWorkbookRoutes({
 
   let workerPromise = null;
   function startWorker() {
-    if (!pool || !dtoneApiBaseUrlExplicit || !apiOrigin || workerPromise) return;
+    const blockedReason = !pool ? 'DATABASE_NOT_CONFIGURED'
+      : !dtoneApiBaseUrlExplicit ? 'EXPLICIT_DTONE_BASE_URL_MISSING'
+        : !apiOrigin ? 'DTONE_BASE_URL_NOT_APPROVED'
+          : workerPromise ? 'WORKER_ALREADY_RUNNING' : null;
+    if (blockedReason) {
+      console.info('DT One reconciliation worker start skipped.', { reason: blockedReason });
+      return;
+    }
+    console.info('DT One reconciliation worker starting.');
     workerPromise = runWorker()
       .catch((error) => {
         console.error('DT One master reconciliation worker stopped:', {
@@ -137,7 +147,11 @@ function registerDtOneMasterWorkbookRoutes({
         [RATE_LOCK_ID]
       );
       locked = lockResult.rows[0]?.locked === true;
-      if (!locked) return;
+      if (!locked) {
+        console.info('DT One reconciliation worker waiting: global provider rate lock is held by another process.');
+        return;
+      }
+      console.info('DT One reconciliation worker acquired global provider rate lock.');
 
       await pool.query(
         "UPDATE dtone_master_reconciliation_items SET status = 'pending', " +
@@ -322,7 +336,7 @@ function registerDtOneMasterWorkbookRoutes({
   app.post(
     '/api/admin/dtone/master-reconciliation/runs',
     requireAdmin,
-    express.raw({ type: XLSX_MIME, limit: '2mb' }),
+    express.raw({ type: [XLSX_MIME, CSV_MIME, 'application/csv'], limit: '10mb' }),
     async (req, res) => {
       if (!pool) return res.status(503).json({ error: 'Database is not configured.' });
       if (!dtoneApiBaseUrlExplicit || !apiOrigin) {
@@ -342,7 +356,7 @@ function registerDtOneMasterWorkbookRoutes({
         return res.status(503).json({ error: 'DT One API credentials are not configured correctly; no reconciliation run was created.' });
       }
       if (!Buffer.isBuffer(req.body)) {
-        return res.status(415).json({ error: 'Upload the official XLSX workbook using the XLSX content type.' });
+        return res.status(415).json({ error: 'Upload the approved XLSX workbook or the exact pinned CSV using its matching content type.' });
       }
 
       let fileName;
@@ -353,7 +367,10 @@ function registerDtOneMasterWorkbookRoutes({
       }
 
       try {
-        const parsed = await parseOfficialMasterWorkbook(req.body, fileName);
+        const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const parsed = contentType === CSV_MIME || contentType === 'application/csv'
+          ? parseOfficialMasterCsv(req.body, fileName)
+          : await parseOfficialMasterWorkbook(req.body, fileName);
         await loadCountryCodeMap();
         const client = await pool.connect();
         const runId = crypto.randomUUID();
@@ -391,6 +408,7 @@ function registerDtOneMasterWorkbookRoutes({
           runId,
           status: 'queued',
           sourceFileName: parsed.sourceFileName,
+          sourceFormat: parsed.profile,
           sourceSha256: parsed.sourceSha256,
           apiOrigin,
           totalProducts: parsed.rowCount,
@@ -512,6 +530,12 @@ function registerDtOneMasterWorkbookRoutes({
 
   // All new runs require an admin upload and explicit read-only confirmation.
   // On restart, only previously authorized queued/running staging runs resume.
+  // Log configuration as booleans only; never expose provider URLs or credentials.
+  console.info('DT One reconciliation worker registered.', {
+    databaseConfigured: Boolean(pool),
+    explicitBaseUrlConfigured: Boolean(dtoneApiBaseUrlExplicit),
+    approvedApiOrigin: Boolean(apiOrigin),
+  });
   setTimeout(startWorker, 2000).unref?.();
 }
 
